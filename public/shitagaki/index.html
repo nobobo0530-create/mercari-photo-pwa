@@ -68,6 +68,12 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
 .note{margin-top:6px;font-size:13px;color:var(--sub);line-height:1.6;white-space:pre-wrap}
 .pk{display:block;width:100%;text-align:left;margin-top:6px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:9px 11px;font-size:14px;line-height:1.45}
 .pk small{color:var(--sub)}
+.inv{margin-top:8px;border:1.5px solid var(--line);border-radius:12px;padding:10px;display:flex;gap:10px;align-items:flex-start}
+.inv img{width:76px;height:76px;object-fit:cover;border-radius:8px;flex:none;background:var(--seg)}
+.inv .ib{min-width:0;font-size:13px;line-height:1.55}
+.inv .ih{font-size:11.5px;font-weight:800;color:var(--sub);letter-spacing:.04em}
+.inv .in{font-weight:700;font-size:13.5px}
+.inv a{color:var(--sel)}
 .okline{margin-top:6px;font-size:13px;color:var(--ok);background:var(--okbg);border-radius:10px;padding:6px 10px}
 .warnbox{margin-top:6px;font-size:13px;color:var(--warn);background:var(--warnbg);border-radius:10px;padding:8px 10px;line-height:1.55}
 .link{border:0;background:none;color:var(--acc);font-weight:800;font-size:13px;padding:6px 0}
@@ -479,6 +485,15 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
               '<button class="pk" data-p="'+x.id+'" data-i="none"><small>どれでもない（結びつけない）</small></button>';
           }
           else if(!r.item) h+='<div class="warnbox">仕入れが見つかりませんでした。管理番号は入れていません。</div>';
+          if(r.inv){
+            var v=r.inv;
+            h+='<div class="inv">'+(v.thumb?'<img src="'+v.thumb+'" alt="">':'')+'<div class="ib"><div class="ih">仕入れ（売上管理アプリ）</div><div class="in">'+esc(v.name)+'</div>'+
+              '<div>'+esc(v.store)+(v.date?'・'+esc(v.date):'')+'</div>'+
+              '<div>仕入れ値 '+yen(v.cost)+(v.itemCost&&v.ship?'（商品 '+yen(v.itemCost)+'＋送料 '+yen(v.ship)+'）':'')+(v.pay?'・'+esc(v.pay):'')+'</div>'+
+              '<div>管理番号 <span class="mono">'+esc(v.mgmtNo)+'</span></div>'+
+              '<div>出品日 '+esc(v.listDate)+'・'+esc(v.status)+(v.arrived?'・届いた':'')+'</div>'+
+              (v.url?'<div><a href="'+esc(v.url)+'" target="_blank" rel="noopener">仕入れた時の商品ページ</a></div>':'')+'</div></div>';
+          }
           if(x.pickNote) h+='<div class="note">'+esc(x.pickNote)+'</div>';
         }
         if(x.note) h+='<div class="note">'+esc(x.note)+'</div>';
