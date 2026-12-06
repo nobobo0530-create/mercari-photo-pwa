@@ -1,5 +1,5 @@
 // メルカリ写真 — たくさんの写真を、正方形・明るく整えて、まとめ写真も使って10枚に収める
-// すべてiPhoneの中で処理する（写真はどこにも送らない）
+// すべてiPhoneの中で処理する。写真を外へ出すのは「📝 メルカリの下書きに保存」を押した時だけ（Mac の Claude が下書きを作るため。2026-12-06）
 
 const SIZE = 1080;            // メルカリ向けの出力サイズ
 const OUT_COUNT = 10;         // 収める枚数
@@ -575,6 +575,24 @@ async function saveAll() {
   setStatus('ダウンロードしました');
 }
 
+// ---------- メルカリの下書きへ渡す（2026-12-06） ----------
+// 仕上がり写真（選んでいればその分だけ）を端末の中の箱（IndexedDB）に入れて、下書きの画面（shitagaki/）を開く。
+// 下書きの画面は同じアプリの中のページで、送る・結果を見る・通知を受け持つ。
+function toDraft() {
+  const ready = state.outputs.filter((o, i) => o.blob && (!state.picked.size || state.picked.has(i))).slice(0, 10);
+  if (!ready.length) return;
+  const req = indexedDB.open('draftHandoff', 1);
+  req.onupgradeneeded = () => req.result.createObjectStore('x');
+  req.onerror = () => setStatus('下書きの画面へ渡せませんでした。もう一度押してください');
+  req.onsuccess = () => {
+    const db = req.result;
+    const tx = db.transaction('x', 'readwrite');
+    tx.objectStore('x').put(ready.map((o) => o.blob), 'photos');
+    tx.oncomplete = () => { db.close(); location.href = 'shitagaki/'; };
+    tx.onerror = () => setStatus('下書きの画面へ渡せませんでした。もう一度押してください');
+  };
+}
+
 // ---------- 画面 ----------
 
 function setStatus(t) { if (els.status) els.status.textContent = t; }
@@ -621,6 +639,8 @@ function render() {
   els.saveAll.disabled = state.busy || !outN;
   for (const i of [...state.picked]) if (i >= outN) state.picked.delete(i);
   const pickN = state.picked.size;
+  els.toDraft.disabled = state.busy || !outN;
+  els.toDraft.textContent = pickN ? `📝 選んだ${Math.min(pickN, 10)}枚でメルカリの下書きに保存` : '📝 メルカリの下書きに保存';
   els.saveAll.textContent = !outN ? 'まとめて保存' : pickN ? `選んだ${pickN}枚を保存` : `${outN}枚まとめて保存`;
   els.clearPick.hidden = !pickN;
   els.bright.value = state.bright;
@@ -901,7 +921,7 @@ function init() {
   loadSettings();
   Object.assign(els, {
     empty: $('#empty'), work: $('#work'), grid: $('#grid'), status: $('#status'),
-    input: $('#file'), saveAll: $('#save-all'),
+    input: $('#file'), saveAll: $('#save-all'), toDraft: $('#to-draft'),
     bright: $('#bright'), pink: $('#pink'), brightVal: $('#bright-val'), pinkVal: $('#pink-val'), pinkWrap: $('#pink-wrap'), sat: $('#sat'), satVal: $('#sat-val'), tints: $('#tints'),
     singlesWrap: $('#singles-wrap'), singlesVal: $('#singles-val'), singlesMinus: $('#singles-minus'), singlesPlus: $('#singles-plus'),
     summary: $('#summary'), clearPick: $('#clear-pick'), arrange: $('#arrange'), actions: $('#actions'),
@@ -918,6 +938,7 @@ function init() {
   els.input.addEventListener('change', (e) => { loadFiles(e.target.files); e.target.value = ''; });
   document.querySelectorAll('.pick').forEach((b) => b.addEventListener('click', () => els.input.click()));
   els.saveAll.addEventListener('click', saveAll);
+  els.toDraft.addEventListener('click', toDraft);
   els.clearPick.addEventListener('click', () => { state.picked.clear(); renderGrid(); render(); });
 
   els.bright.addEventListener('input', (e) => { state.bright = +e.target.value; scheduleReprocess(); });

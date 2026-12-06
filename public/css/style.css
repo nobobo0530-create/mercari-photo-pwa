@@ -21,7 +21,7 @@ body {
   background: var(--bg); color: var(--fg);
   font-family: -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui, sans-serif;
   font-size: 15px; line-height: 1.5;
-  padding: env(safe-area-inset-top, 0px) max(16px, env(safe-area-inset-right, 0px)) calc(96px + var(--safe-b)) max(16px, env(safe-area-inset-left, 0px));
+  padding: env(safe-area-inset-top, 0px) max(16px, env(safe-area-inset-right, 0px)) calc(150px + var(--safe-b)) max(16px, env(safe-area-inset-left, 0px));
   -webkit-tap-highlight-color: transparent;
 }
 main, .top { max-width: 720px; margin: 0 auto; }
@@ -118,7 +118,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .dot.none { background: linear-gradient(135deg, transparent 46%, var(--muted) 46%, var(--muted) 54%, transparent 54%), var(--card); }
 .tname { line-height: 1.2; }
 .picker { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-body.has-actions { padding-bottom: calc(150px + var(--safe-b)); }
+body.has-actions { padding-bottom: calc(200px + var(--safe-b)); }
 .snum { position: absolute; left: 2px; top: 2px; font-size: 10px; background: rgba(0,0,0,.45); color: #fff; border-radius: 5px; padding: 0 4px; font-variant-numeric: tabular-nums; }
 .actions span { min-width: 0; }
 
@@ -142,5 +142,5 @@ button.thumb { border: 0; cursor: pointer; }
 .split button:disabled { opacity: .35; }
 .split b { min-width: 3.5em; text-align: center; color: var(--accent); font-variant-numeric: tabular-nums; }
 .summary.over { color: #c2410c; }
-body.has-actions { padding-bottom: calc(190px + var(--safe-b)); }
+body.has-actions { padding-bottom: calc(240px + var(--safe-b)); }
 .tname { white-space: nowrap; font-size: 10.5px; letter-spacing: -0.02em; }

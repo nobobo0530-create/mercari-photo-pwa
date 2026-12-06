@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="メルカリ写真">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="icon" href="/icons/icon-192.png">
+<title>メルカリ下書き</title>
+<style>
+/* メルカリ写真の「メルカリ下書き」画面（2026-12-06。nobushop-pwa の public/shitagaki/ と同じ中身。受け口は vercel.json で nobisyop へ中継）：写真を選ぶ → 分割で1枚にまとめる・明るさや色味を整える → 10枚に収めて送る。
+   在庫探し・出品文・下書き保存は Mac の Claude が行う。分割の画面は「フリマ用写真分割」（collage-pwa）と同じ作り */
+:root{--bg:#f4f3f1;--card:#fff;--ink:#141414;--sub:#6b6b6b;--faint:#a3a3a3;--line:#e6e4e0;--acc:#e8473d;--acc-ink:#fff;--soft:#fdeceb;--ok:#15803d;--okbg:#e8f6ed;--warn:#a85a07;--warnbg:#fff3df;--red:#d93a3a;--redbg:#fdecec;--seg:#eceae6;--sel:#2563eb;--selbg:rgba(37,99,235,.22);color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0f0f0f;--card:#1a1a1a;--ink:#f2f2f2;--sub:#a0a0a0;--faint:#6b6b6b;--line:#2c2c2c;--acc:#ff5d52;--acc-ink:#140a09;--soft:#3a1a18;--ok:#4ade80;--okbg:#13301e;--warn:#fbbf24;--warnbg:#3a2c10;--red:#ff6369;--redbg:#3b1f21;--seg:#242424;--sel:#60a5fa;--selbg:rgba(96,165,250,.25);color-scheme:dark}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-tap-highlight-color:transparent;font-size:15px}
+button{font-family:inherit;cursor:pointer}
+.wrap{max-width:520px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+header{position:sticky;top:0;z-index:15;background:var(--bg);padding-top:calc(10px + env(safe-area-inset-top));padding-bottom:6px}
+.h1row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+h1{font-size:21px;margin:2px 0 6px;letter-spacing:.02em}
+.bell{border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:18px;min-height:36px;padding:0 12px;font-size:13px;font-weight:800;white-space:nowrap}
+.bell.on{border-color:transparent;background:var(--okbg);color:var(--ok)}
+.msg{font-size:12.5px;color:var(--sub);margin:4px 0 0;line-height:1.55}
+main{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:12px}
+.sh{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:800;margin:0 0 12px}
+.no{width:24px;height:24px;border-radius:12px;background:var(--acc);color:var(--acc-ink);font-size:13px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.hint{font-size:13px;color:var(--sub);line-height:1.65;margin:10px 0 0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pick{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;min-height:64px;border:2px dashed var(--acc);border-radius:14px;background:var(--soft);color:var(--acc);font-size:15px;font-weight:800}
+.pick small{font-size:11.5px;font-weight:600;opacity:.85}
+.pick:disabled{opacity:.4}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
+.ph{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:var(--seg)}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.ph .n{position:absolute;left:4px;top:4px;min-width:20px;height:20px;border-radius:10px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 5px}
+.ph .n.first{background:var(--acc)}
+.ph .ed{position:absolute;right:4px;top:4px;font-size:10.5px;font-weight:800;color:#fff;background:rgba(0,0,0,.6);border-radius:8px;padding:2px 5px}
+.ph .x,.ph .l{position:absolute;bottom:4px;width:28px;height:28px;border-radius:14px;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:14px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.ph .x{right:4px}.ph .l{left:4px}
+.ph .tap{position:absolute;inset:0;border:0;background:transparent}
+label.f{display:block;font-size:13px;font-weight:800;color:var(--sub);margin:12px 0 6px}
+input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);font-size:16px}
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:20;background:linear-gradient(to top,var(--bg) 70%,transparent);padding:14px 0 calc(14px + env(safe-area-inset-bottom))}
+.go{width:100%;min-height:56px;border:0;border-radius:16px;background:var(--acc);color:var(--acc-ink);font-size:17px;font-weight:800;box-shadow:0 4px 14px rgba(232,71,61,.3)}
+.go:disabled{background:var(--seg);color:var(--faint);box-shadow:none}
+.go.sec{background:var(--card);color:var(--ink);border:1.5px solid var(--line);box-shadow:none;min-height:48px;font-size:15px}
+.job{border-top:1px solid var(--line);padding:12px 0}
+.job:first-of-type{border-top:0;padding-top:0}
+.jh{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.st{font-size:12px;font-weight:800;border-radius:8px;padding:3px 8px}
+.st.waiting{background:var(--seg);color:var(--sub)}
+.st.running{background:var(--warnbg);color:var(--warn)}
+.st.done{background:var(--okbg);color:var(--ok)}
+.st.failed,.st.cancelled{background:var(--redbg);color:var(--red)}
+.when{font-size:12.5px;color:var(--sub)}
+.res{margin-top:8px;font-size:14px;line-height:1.6}
+.res .ttl{font-weight:800}
+.res .k{color:var(--sub);font-size:12.5px}
+.mono{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.note{margin-top:6px;font-size:13px;color:var(--sub);line-height:1.6;white-space:pre-wrap}
+.warnbox{margin-top:6px;font-size:13px;color:var(--warn);background:var(--warnbg);border-radius:10px;padding:8px 10px;line-height:1.55}
+.link{border:0;background:none;color:var(--acc);font-weight:800;font-size:13px;padding:6px 0}
+.nokey{text-align:center;line-height:1.8}
+.empty{color:var(--sub);font-size:14px}
+
+/* 全画面の作業（分割・色味） */
+.sheet{position:fixed;inset:0;z-index:40;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch}
+.sheet .top{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left))}
+.sheet .top b{flex:1;font-size:17px}
+.back{width:40px;height:40px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);font-size:20px}
+.done{border:0;border-radius:12px;background:var(--acc);color:var(--acc-ink);font-weight:800;font-size:15px;min-height:40px;padding:0 16px}
+.done:disabled{background:var(--seg);color:var(--faint)}
+.sbody{padding:0 max(16px,env(safe-area-inset-right)) calc(30px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));max-width:520px;margin:0 auto}
+.split-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.split-btn{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:12px 4px 10px;display:flex;flex-direction:column;align-items:center;gap:4px;color:var(--ink)}
+.split-btn .num{font-size:22px;font-weight:800}
+.split-btn .lbl{font-size:11px;color:var(--sub)}
+.split-btn.sel{border-color:var(--acc);background:var(--soft)}
+.lp{width:26px;height:26px;display:flex;flex-direction:column;gap:2px}
+.lp-row{display:flex;flex:1;gap:2px}
+.lp-cell{flex:1;background:var(--faint);border-radius:2px}
+.split-btn.sel .lp-cell{background:var(--acc)}
+#edit-wrap{position:relative;aspect-ratio:1;width:100%;max-width:100%;background:#fff;border-radius:16px;box-shadow:0 2px 16px rgba(0,0,0,.1);overflow:hidden;touch-action:none;margin:12px 0}
+.ecell{position:absolute;overflow:hidden;border-radius:8px;touch-action:none}
+.ecell img{position:absolute;display:block;touch-action:none;pointer-events:none;max-width:none}
+.ecell.empty{background:#e5e7eb;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px}
+.ecell.selected::after{content:'';position:absolute;inset:0;border-radius:8px;background:var(--selbg);border:3px solid var(--sel);pointer-events:none;z-index:20}
+.rot-btn{position:absolute;top:5px;right:5px;z-index:10;background:rgba(0,0,0,.45);color:#fff;border:none;border-radius:50%;width:32px;height:32px;font-size:17px;display:flex;align-items:center;justify-content:center;touch-action:manipulation}
+#adjCanvas{width:100%;max-width:100%;height:auto;display:block;border-radius:14px;background:#fff;box-shadow:0 2px 16px rgba(0,0,0,.1);margin:4px 0 12px}
+.sl{display:grid;grid-template-columns:5.5em minmax(0,1fr) 2.6em;align-items:center;gap:8px;margin:10px 0}
+.sl span{font-size:14px;font-weight:800}
+.sl output{font-size:13px;color:var(--sub);text-align:right;font-variant-numeric:tabular-nums}
+.sl input{width:100%;accent-color:var(--acc)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.chipb{border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;min-height:40px;padding:0 12px;font-size:14px;font-weight:800}
+.overlay{position:fixed;inset:0;z-index:99;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;color:#fff;font-size:15px;font-weight:700}
+.spinner{width:42px;height:42px;border:4px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="h1row"><h1><a href="/" style="color:var(--sub);text-decoration:none;font-weight:700;margin-right:6px">‹</a>メルカリ下書き</h1><button id="bell" class="bell" hidden>🔔 できたら通知</button></div>
+  <div id="bellMsg" class="msg" hidden></div>
+</div></header>
+<main class="wrap" id="app">
+  <section class="card">
+    <div class="sh"><span class="no">1</span>出品の写真を作る<span style="flex:1"></span><span class="when" id="cnt">0/10枚</span></div>
+    <div class="two">
+      <button class="pick" id="pickBtn">📷 写真を足す<small>1枚ずつそのまま</small></button>
+      <button class="pick" id="splitBtn">🔲 分割で1枚に<small>何枚かを1枚にまとめる</small></button>
+    </div>
+    <input type="file" id="file" accept="image/*" multiple hidden>
+    <input type="file" id="fileSplit" accept="image/*" multiple hidden>
+    <div class="grid" id="grid"></div>
+    <p class="hint" id="pickHint">写真をタップすると、明るさ・色味を整えられます。1枚目が表紙です。「←」で前へ動かせます（最大10枚）。</p>
+  </section>
+  <section class="card">
+    <div class="sh"><span class="no">2</span>分かれば（入れなくても大丈夫）</div>
+    <label class="f" for="memo">メモ（在庫を探す手がかり）</label>
+    <input class="t" id="memo" placeholder="例：ミンク 黒 13号 / COACH ショルダー" autocomplete="off">
+    <label class="f" for="price">値段（空なら売上管理アプリの値段）</label>
+    <input class="t" id="price" inputmode="numeric" placeholder="例：29800" autocomplete="off">
+    <p class="hint">送ると、Mac が在庫からこの商品を探して管理番号を結びつけ、売上管理アプリの出品文とタイトルを入れて、メルカリの<b>下書き</b>に保存します（出品はしません）。</p>
+  </section>
+  <section class="card">
+    <div class="sh"><span class="no">3</span>作った下書き<span style="flex:1"></span><button class="link" id="reload">更新</button></div>
+    <div id="jobs"><div class="empty">読み込み中…</div></div>
+  </section>
+</main>
+<div class="bar" id="bar"><div class="wrap"><button class="go" id="go" disabled>写真を選んでください</button></div></div>
+
+<!-- 分割（フリマ用写真分割と同じ作り） -->
+<div class="sheet" id="sSplit" hidden>
+  <div class="top"><button class="back" id="spBack">‹</button><b id="spTitle">何分割にしますか？</b><button class="done" id="spDone" hidden>できた</button></div>
+  <div class="sbody">
+    <div id="spChoose">
+      <div class="split-grid" id="split-grid"></div>
+      <button class="go" id="spPick" style="margin-top:14px" disabled>写真を選ぶ</button>
+    </div>
+    <div id="spEdit" hidden>
+      <div id="edit-wrap"></div>
+      <p class="hint" style="text-align:center;margin:0 0 12px">タップ→タップで入れ替え ／ ドラッグ・ピンチで位置を調整 ／ ↻ で回転</p>
+      <button class="go sec" id="spRepick">写真を選び直す</button>
+    </div>
+  </div>
+</div>
+
+<!-- 明るさ・色味 -->
+<div class="sheet" id="sAdj" hidden>
+  <div class="top"><button class="back" id="adBack">‹</button><b id="adTitle">明るさ・色味</b><button class="done" id="adDone">できた</button></div>
+  <div class="sbody">
+    <canvas id="adjCanvas"></canvas>
+    <div class="sl"><span>明るさ</span><input type="range" min="-50" max="50" value="0" id="a_b"><output id="o_b">0</output></div>
+    <div class="sl"><span>コントラスト</span><input type="range" min="-50" max="50" value="0" id="a_c"><output id="o_c">0</output></div>
+    <div class="sl"><span>色の濃さ</span><input type="range" min="-50" max="50" value="0" id="a_s"><output id="o_s">0</output></div>
+    <div class="sl"><span>色温度</span><input type="range" min="-50" max="50" value="0" id="a_t"><output id="o_t">0</output></div>
+    <div class="row">
+      <button class="chipb" id="adRot">↻ 回転</button>
+      <button class="chipb" id="adReset">元に戻す</button>
+      <button class="chipb" id="adAll">全部の写真に同じ調整</button>
+    </div>
+    <p class="hint">色温度：右へ動かすと暖かい色（黄み）、左へ動かすと冷たい色（青み）になります。指を離すと、すぐに見た目へ入ります。</p>
+  </div>
+</div>
+
+<div class="overlay" id="ov" hidden><div class="spinner"></div><div id="ovMsg">読み込み中…</div></div>
+
+<script>
+(function(){
+  'use strict';
+  var $=function(id){return document.getElementById(id)};
+  var KEY='';
+  try{ var qk=new URLSearchParams(location.search).get('k'); if(qk){ KEY=qk; try{localStorage.setItem('shitagakiKey',qk);}catch(e){} } else { KEY=localStorage.getItem('shitagakiKey')||localStorage.getItem('nesageKey')||''; } }catch(e){}
+  if(!KEY){
+    $('app').innerHTML='<div class="card nokey">最初の1回だけ、合言葉を入れてください。<br>値下げ予約アプリの右上「🔑 合言葉をコピー」を押してから、下に貼り付けます。'+
+      '<input id="kIn" autocomplete="off" autocapitalize="off" spellcheck="false" style="display:block;width:100%;margin:12px 0 8px;padding:12px;font-size:16px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)" placeholder="ここに貼り付け">'+
+      '<button id="kOk" class="bell" style="width:100%;min-height:44px">使い始める</button><div id="kMsg" class="msg"></div></div>';
+    $('bar').hidden=true;
+    $('kOk').onclick=function(){
+      var k=($('kIn').value||'').trim(); if(!k) return;
+      $('kMsg').textContent='確かめています…';
+      fetch('/api/shitagaki',{headers:{'x-nesage-key':k},cache:'no-store'}).then(function(r){
+        if(!r.ok){ $('kMsg').textContent='合言葉が違うようです。もう一度コピーして貼り付けてください。'; return; }
+        try{ localStorage.setItem('shitagakiKey',k); }catch(e){}
+        location.reload();
+      }).catch(function(){ $('kMsg').textContent='つながりませんでした。電波のよい所でもう一度。'; });
+    };
+    return;
+  }
+  var MAX=10, BASE=1600;
+
+  function api(method,body,qs){
+    return fetch('/api/shitagaki'+(qs||''),{method:method,headers:{'Content-Type':'application/json','x-nesage-key':KEY},body:body?JSON.stringify(body):undefined,cache:'no-store'})
+      .then(function(r){ return r.json().then(function(j){ if(!r.ok||!j.ok) throw new Error(j.error||('エラー '+r.status)); return j; }); });
+  }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]}); }
+  function yen(n){ return '¥'+Number(n||0).toLocaleString('ja-JP'); }
+  function ld(on,msg){ $('ov').hidden=!on; if(msg) $('ovMsg').textContent=msg; }
+  function msgBox(t){ $('bellMsg').textContent=t; $('bellMsg').hidden=!t; if(t) window.scrollTo(0,0); }
+  function nextFrame(){ return new Promise(function(r){ requestAnimationFrame(function(){ setTimeout(r,0); }); }); }
+
+  // ---- 写真の読み込み（長い辺を1600pxまでに） ----
+  function loadBitmap(file){
+    if(window.createImageBitmap) return createImageBitmap(file).catch(function(){ return loadImg(file); });
+    return loadImg(file);
+  }
+  function loadImg(file){
+    return new Promise(function(ok,ng){ var u=URL.createObjectURL(file), im=new Image(); im.onload=function(){ ok(im); }; im.onerror=function(){ URL.revokeObjectURL(u); ng(new Error('写真を読めませんでした')); }; im.src=u; });
+  }
+  function dims(b){ return { w: b.naturalWidth||b.width, h: b.naturalHeight||b.height }; }
+  function toBase(bmp){
+    var d=dims(bmp), s=Math.min(1,BASE/Math.max(d.w,d.h));
+    var c=document.createElement('canvas'); c.width=Math.round(d.w*s); c.height=Math.round(d.h*s);
+    var x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); x.drawImage(bmp,0,0,c.width,c.height);
+    return c;
+  }
+
+  // ---- 明るさ・色味をかけて描く ----
+  var ZERO={b:0,c:0,s:0,t:0};
+  function isZero(a){ return !a||(!a.b&&!a.c&&!a.s&&!a.t); }
+  function render(item,maxSide){
+    var src=item.base, rot=item.rot||0, sw=src.width, sh=src.height;
+    var s=maxSide?Math.min(1,maxSide/Math.max(sw,sh)):1;
+    var rw=Math.round(sw*s), rh=Math.round(sh*s);
+    var c=document.createElement('canvas'), turned=rot%180!==0;
+    c.width=turned?rh:rw; c.height=turned?rw:rh;
+    var x=c.getContext('2d');
+    x.translate(c.width/2,c.height/2); x.rotate(rot*Math.PI/180); x.drawImage(src,-rw/2,-rh/2,rw,rh); x.setTransform(1,0,0,1,0,0);
+    var a=item.adj;
+    if(!isZero(a)){
+      var im=x.getImageData(0,0,c.width,c.height), p=im.data;
+      var br=a.b*1.6, cf=(100+a.c*1.2)/100, sf=1+a.s/50, wt=a.t*0.7;
+      for(var i=0;i<p.length;i+=4){
+        var r=p[i], g=p[i+1], b=p[i+2];
+        r+=br; g+=br; b+=br;
+        r=(r-128)*cf+128; g=(g-128)*cf+128; b=(b-128)*cf+128;
+        var gy=0.299*r+0.587*g+0.114*b;
+        r=gy+(r-gy)*sf; g=gy+(g-gy)*sf; b=gy+(b-gy)*sf;
+        r+=wt; b-=wt;
+        p[i]=r<0?0:r>255?255:r; p[i+1]=g<0?0:g>255?255:g; p[i+2]=b<0?0:b>255?255:b;
+      }
+      x.putImageData(im,0,0);
+    }
+    return c;
+  }
+
+  // ---- 出品の写真の箱 ----
+  var tray=[]; // {base:canvas, adj:{b,c,s,t}, rot, thumb:dataURL}
+  var busy=false;
+  function refreshThumb(it){ it.thumb=render(it,360).toDataURL('image/jpeg',0.8); }
+  function draw(){
+    $('grid').innerHTML=tray.map(function(p,i){
+      return '<div class="ph"><img src="'+p.thumb+'" alt=""><button class="tap" data-e="'+i+'" aria-label="色味を整える"></button><span class="n'+(i===0?' first':'')+'">'+(i===0?'表紙':(i+1))+'</span>'+
+        (!isZero(p.adj)||p.rot?'<span class="ed">調整済</span>':'')+
+        (i>0?'<button class="l" data-l="'+i+'" aria-label="前へ">←</button>':'')+'<button class="x" data-x="'+i+'" aria-label="外す">×</button></div>';
+    }).join('');
+    [].forEach.call($('grid').querySelectorAll('[data-x]'),function(b){ b.onclick=function(){ tray.splice(+b.dataset.x,1); draw(); }; });
+    [].forEach.call($('grid').querySelectorAll('[data-l]'),function(b){ b.onclick=function(){ var i=+b.dataset.l, t=tray[i]; tray[i]=tray[i-1]; tray[i-1]=t; draw(); }; });
+    [].forEach.call($('grid').querySelectorAll('[data-e]'),function(b){ b.onclick=function(){ openAdj(+b.dataset.e); }; });
+    var full=tray.length>=MAX;
+    $('cnt').textContent=tray.length+'/'+MAX+'枚';
+    $('pickBtn').disabled=full; $('splitBtn').disabled=full;
+    if(!busy){ $('go').disabled=!tray.length; $('go').textContent=tray.length?('下書きを作る（'+tray.length+'枚）'):'写真を選んでください'; }
+  }
+  $('pickBtn').onclick=function(){ $('file').value=''; $('file').click(); };
+  $('file').onchange=function(){
+    var fs=[].slice.call($('file').files||[]).slice(0,Math.max(0,MAX-tray.length));
+    if(!fs.length) return;
+    ld(true,'写真を読み込んでいます…');
+    var k=0;
+    (function next(){
+      if(k>=fs.length){ ld(false); draw(); return; }
+      $('ovMsg').textContent='写真を読み込んでいます '+(k+1)+'/'+fs.length+'…';
+      loadBitmap(fs[k]).then(function(b){ var it={base:toBase(b),adj:Object.assign({},ZERO),rot:0}; if(b.close) b.close(); refreshThumb(it); tray.push(it); })
+        .catch(function(){}).then(function(){ k++; next(); });
+    })();
+  };
+
+  // ---- 分割で1枚に（フリマ用写真分割と同じ作り） ----
+  var LAYOUTS={2:[2],3:[1,2],4:[2,2],5:[2,3],6:[3,3],7:[3,4],8:[4,4]};
+  var CS=1500, PAD=20, GAP=10, R=16;
+  var n=0, cells=[], selectedIdx=-1;
+  var sg=$('split-grid');
+  for(var i=2;i<=8;i++){(function(i){
+    var b=document.createElement('button'); b.className='split-btn';
+    b.innerHTML='<div class="lp">'+LAYOUTS[i].map(function(c){ return '<div class="lp-row">'+Array(c+1).join('<div class="lp-cell"></div>')+'</div>'; }).join('')+'</div><div class="num">'+i+'</div><div class="lbl">分割</div>';
+    b.onclick=function(){ [].forEach.call(sg.children,function(x){x.classList.remove('sel')}); b.classList.add('sel'); n=i; $('spPick').disabled=false; };
+    sg.appendChild(b);
+  })(i);}
+  function openSplit(){
+    n=0; [].forEach.call(sg.children,function(x){x.classList.remove('sel')}); $('spPick').disabled=true;
+    $('spChoose').hidden=false; $('spEdit').hidden=true; $('spDone').hidden=true; $('spTitle').textContent='何分割にしますか？';
+    $('sSplit').hidden=false; document.body.style.overflow='hidden';
+  }
+  function closeSplit(){ cells=[]; $('sSplit').hidden=true; document.body.style.overflow=''; }
+  $('splitBtn').onclick=openSplit;
+  $('spBack').onclick=function(){ if(!$('spEdit').hidden){ $('spEdit').hidden=true; $('spChoose').hidden=false; $('spDone').hidden=true; $('spTitle').textContent='何分割にしますか？'; } else closeSplit(); };
+  $('spPick').onclick=$('spRepick').onclick=function(){ $('fileSplit').value=''; $('fileSplit').click(); };
+  $('fileSplit').onchange=function(){
+    var fs=[].slice.call($('fileSplit').files||[]).slice(0,n);
+    if(!fs.length) return;
+    ld(true,'写真を読み込んでいます…');
+    Promise.all(fs.map(function(f){ return loadBitmap(f).then(function(b){ var c=toBase(b); if(b.close) b.close(); return c; }); })).then(function(cs){
+      cells=cs.map(function(c){ return {bmp:c,url:c.toDataURL('image/jpeg',0.85),scale:1,nx:0,ny:0,rot:0}; });
+      while(cells.length<n) cells.push({bmp:null,url:null,scale:1,nx:0,ny:0,rot:0});
+      ld(false);
+      $('spChoose').hidden=true; $('spEdit').hidden=false; $('spDone').hidden=false; $('spTitle').textContent='位置を調整';
+      requestAnimationFrame(buildEdit);
+    }).catch(function(e){ ld(false); msgBox('写真を読めませんでした：'+(e&&e.message||e)); });
+  };
+  function getPositions(px){
+    var lay=LAYOUTS[n], rows=lay.length, p=PAD/CS*px, g=GAP/CS*px, rowH=(px-p*2-g*(rows-1))/rows, pos=[];
+    for(var r=0;r<rows;r++){ var nc=lay[r], cw=(px-p*2-g*(nc-1))/nc, y=p+r*(rowH+g); for(var c=0;c<nc;c++) pos.push({x:p+c*(cw+g),y:y,W:cw,H:rowH}); }
+    return pos;
+  }
+  function buildEdit(){
+    selectedIdx=-1;
+    var wrap=$('edit-wrap'); wrap.innerHTML='';
+    var W=wrap.clientWidth||(window.innerWidth-32);
+    getPositions(W).forEach(function(pos,i){
+      var cell=cells[i], el=document.createElement('div');
+      el.className='ecell'; el.style.cssText='left:'+pos.x+'px;top:'+pos.y+'px;width:'+pos.W+'px;height:'+pos.H+'px;';
+      if(cell&&cell.bmp){
+        var img=document.createElement('img'); img.src=cell.url; el.appendChild(img); wrap.appendChild(el);
+        setupTouch(el,img,cell,pos.W,pos.H,i);
+        var rb=document.createElement('button'); rb.className='rot-btn'; rb.textContent='↻';
+        rb.addEventListener('touchstart',function(e){e.stopPropagation()},{passive:true});
+        rb.addEventListener('click',function(e){ e.stopPropagation(); cell.rot=((cell.rot||0)+90)%360; cell.scale=1; cell.nx=0; cell.ny=0; cell._clamp(); cell._render(); });
+        el.appendChild(rb);
+      } else { el.classList.add('empty'); el.textContent='写真なし'; wrap.appendChild(el); }
+    });
+  }
+  function handleCellTap(idx){
+    var ec=document.querySelectorAll('#edit-wrap .ecell');
+    if(selectedIdx===-1){ selectedIdx=idx; ec[idx].classList.add('selected'); }
+    else if(selectedIdx===idx){ selectedIdx=-1; ec[idx].classList.remove('selected'); }
+    else { var t=cells[selectedIdx]; cells[selectedIdx]=cells[idx]; cells[idx]=t; selectedIdx=-1; buildEdit(); }
+  }
+  function setupTouch(el,img,st,W,H,cellIdx){
+    var bmp=st.bmp;
+    function gd(){ var rt=(st.rot||0)%180!==0, vw=rt?bmp.height:bmp.width, vh=rt?bmp.width:bmp.height; return {bs:Math.max(W/vw,H/vh),vw:vw,vh:vh}; }
+    function clamp(){ var d=gd(); st.scale=Math.max(1,Math.min(6,st.scale)); var s=d.bs*st.scale, mx=Math.max(0,(d.vw*s-W)/(2*W)), my=Math.max(0,(d.vh*s-H)/(2*H)); st.nx=Math.max(-mx,Math.min(mx,st.nx)); st.ny=Math.max(-my,Math.min(my,st.ny)); }
+    function rend(){ var d=gd(), s=d.bs*st.scale, sw=bmp.width*s, sh=bmp.height*s; img.style.width=sw+'px'; img.style.height=sh+'px'; img.style.left=((W-sw)/2+st.nx*W)+'px'; img.style.top=((H-sh)/2+st.ny*H)+'px'; img.style.transform='rotate('+(st.rot||0)+'deg)'; }
+    st._clamp=clamp; st._render=rend;
+    var p0=[], ss=1, sx=0, sy=0, sd=0, sm={x:0,y:0}, tapT=0, tapX=0, tapY=0;
+    el.addEventListener('touchstart',function(e){
+      e.preventDefault(); p0=[].slice.call(e.touches); ss=st.scale; sx=st.nx; sy=st.ny;
+      if(p0.length>=2){ sd=Math.hypot(p0[0].clientX-p0[1].clientX,p0[0].clientY-p0[1].clientY); sm={x:(p0[0].clientX+p0[1].clientX)/2,y:(p0[0].clientY+p0[1].clientY)/2}; }
+      else { sm={x:p0[0].clientX,y:p0[0].clientY}; tapT=Date.now(); tapX=p0[0].clientX; tapY=p0[0].clientY; }
+    },{passive:false});
+    el.addEventListener('touchmove',function(e){
+      e.preventDefault(); var p=[].slice.call(e.touches);
+      if(p.length>=2&&p0.length>=2){ var d=Math.hypot(p[0].clientX-p[1].clientX,p[0].clientY-p[1].clientY), m={x:(p[0].clientX+p[1].clientX)/2,y:(p[0].clientY+p[1].clientY)/2}; st.scale=ss*d/sd; st.nx=sx+(m.x-sm.x)/W; st.ny=sy+(m.y-sm.y)/H; }
+      else if(p.length===1){ st.nx=sx+(p[0].clientX-sm.x)/W; st.ny=sy+(p[0].clientY-sm.y)/H; }
+      clamp(); rend();
+    },{passive:false});
+    el.addEventListener('touchend',function(e){
+      var p=[].slice.call(e.touches);
+      if(p0.length===1&&p.length===0){ var ct=e.changedTouches[0]; if(Date.now()-tapT<220&&Math.abs(ct.clientX-tapX)<10&&Math.abs(ct.clientY-tapY)<10){ handleCellTap(cellIdx); return; } }
+      if(p.length===1){ p0=p; ss=st.scale; sx=st.nx; sy=st.ny; sm={x:p[0].clientX,y:p[0].clientY}; } else p0=[];
+    },{passive:true});
+    // パソコンのマウスでも入れ替えだけはできるように
+    el.addEventListener('click',function(){ if(!('ontouchstart' in window)) handleCellTap(cellIdx); });
+    rend();
+  }
+  function rrect(x,X,Y,w,h){ x.beginPath(); x.moveTo(X+R,Y); x.lineTo(X+w-R,Y); x.quadraticCurveTo(X+w,Y,X+w,Y+R); x.lineTo(X+w,Y+h-R); x.quadraticCurveTo(X+w,Y+h,X+w-R,Y+h); x.lineTo(X+R,Y+h); x.quadraticCurveTo(X,Y+h,X,Y+h-R); x.lineTo(X,Y+R); x.quadraticCurveTo(X,Y,X+R,Y); x.closePath(); }
+  $('spDone').onclick=function(){
+    if(!cells.some(function(c){return c.bmp})) return;
+    var cv=document.createElement('canvas'); cv.width=cv.height=CS;
+    var x=cv.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,CS,CS);
+    getPositions(CS).forEach(function(pos,i){
+      var c=cells[i]; if(!c||!c.bmp) return;
+      x.save(); rrect(x,pos.x,pos.y,pos.W,pos.H); x.clip();
+      var rot=c.rot||0, rt=rot%180!==0, vw=rt?c.bmp.height:c.bmp.width, vh=rt?c.bmp.width:c.bmp.height, s=Math.max(pos.W/vw,pos.H/vh)*c.scale, sw=c.bmp.width*s, sh=c.bmp.height*s;
+      x.translate(pos.x+pos.W/2+c.nx*pos.W, pos.y+pos.H/2+c.ny*pos.H); x.rotate(rot*Math.PI/180); x.drawImage(c.bmp,-sw/2,-sh/2,sw,sh); x.restore();
+    });
+    var it={base:cv,adj:Object.assign({},ZERO),rot:0}; refreshThumb(it); tray.push(it);
+    closeSplit(); draw();
+  };
+
+  // ---- 明るさ・色味 ----
+  var adjIdx=-1, adjWork=null, raf=0;
+  var KEYS=['b','c','s','t'];
+  function openAdj(i){
+    adjIdx=i; var it=tray[i];
+    adjWork={base:it.base,adj:Object.assign({},it.adj),rot:it.rot||0};
+    KEYS.forEach(function(k){ $('a_'+k).value=adjWork.adj[k]; $('o_'+k).textContent=adjWork.adj[k]; });
+    $('adTitle').textContent=(i===0?'表紙':(i+1)+'枚目')+'の明るさ・色味';
+    $('sAdj').hidden=false; document.body.style.overflow='hidden';
+    preview();
+  }
+  function preview(){
+    cancelAnimationFrame(raf);
+    raf=requestAnimationFrame(function(){
+      var c=render(adjWork,700), out=$('adjCanvas');
+      out.width=c.width; out.height=c.height; out.getContext('2d').drawImage(c,0,0);
+    });
+  }
+  KEYS.forEach(function(k){
+    $('a_'+k).addEventListener('input',function(){ adjWork.adj[k]=+this.value; $('o_'+k).textContent=this.value; preview(); });
+  });
+  function closeAdj(){ $('sAdj').hidden=true; document.body.style.overflow=''; adjIdx=-1; adjWork=null; }
+  $('adBack').onclick=closeAdj;
+  $('adRot').onclick=function(){ adjWork.rot=((adjWork.rot||0)+90)%360; preview(); };
+  $('adReset').onclick=function(){ adjWork.adj=Object.assign({},ZERO); adjWork.rot=0; KEYS.forEach(function(k){ $('a_'+k).value=0; $('o_'+k).textContent=0; }); preview(); };
+  $('adDone').onclick=function(){ var it=tray[adjIdx]; it.adj=Object.assign({},adjWork.adj); it.rot=adjWork.rot; refreshThumb(it); closeAdj(); draw(); };
+  $('adAll').onclick=function(){
+    var a=Object.assign({},adjWork.adj), me=adjIdx;
+    ld(true,'全部の写真に入れています…');
+    nextFrame().then(function(){
+      tray.forEach(function(it,i){ it.adj=Object.assign({},a); if(i===me) it.rot=adjWork.rot; refreshThumb(it); });
+      ld(false); closeAdj(); draw();
+    });
+  };
+
+  // ---- 送る ----
+  function sendOne(rid,i,tries){
+    return nextFrame().then(function(){ return render(tray[i]).toDataURL('image/jpeg',0.86).split(',')[1]; })
+      .then(function(b64){ return api('POST',{action:'photo',rid:rid,n:i+1,data:b64}); })
+      .catch(function(e){ if((tries||0)<2) return new Promise(function(r){setTimeout(r,1500)}).then(function(){ return sendOne(rid,i,(tries||0)+1); }); throw e; });
+  }
+  $('go').onclick=function(){
+    if(busy||!tray.length) return;
+    busy=true; $('go').disabled=true;
+    var rid='d'+Date.now().toString(36), n=tray.length, i=0;
+    var next=function(){ if(i>=n) return Promise.resolve(); $('go').textContent='写真を送っています '+(i+1)+'/'+n+'…'; return sendOne(rid,i).then(function(){ i++; return next(); }); };
+    next().then(function(){
+      $('go').textContent='受け付けています…';
+      return api('POST',{action:'submit',rid:rid,count:n,memo:$('memo').value.trim(),price:Number(String($('price').value).replace(/[^\d]/g,''))||0});
+    }).then(function(){
+      tray=[]; $('memo').value=''; $('price').value='';
+      busy=false; draw(); $('go').textContent='✅ 受け付けました'; setTimeout(draw,2500);
+      load();
+    }).catch(function(e){
+      busy=false; draw(); msgBox('送れませんでした：'+(e&&e.message||e)+'。電波の良い所でもう一度押してください。');
+      api('POST',{action:'purge',id:rid}).catch(function(){});
+    });
+  };
+
+  // ---- 作った下書きの一覧 ----
+  var ST={waiting:'待ち',running:'作成中',done:'下書きに保存',failed:'うまくいかず',cancelled:'取り消し'};
+  function when(s){ if(!s) return ''; var d=new Date(s); return (d.getMonth()+1)+'/'+d.getDate()+' '+d.getHours()+':'+String(d.getMinutes()).padStart(2,'0'); }
+  var timer=null;
+  function load(){
+    api('GET').then(function(j){
+      var jobs=j.jobs||[];
+      if(!jobs.length){ $('jobs').innerHTML='<div class="empty">まだありません。写真を選んで送ると、ここに出ます。</div>'; }
+      else $('jobs').innerHTML=jobs.slice(0,15).map(function(x){
+        var r=x.result||{};
+        var h='<div class="job"><div class="jh"><span class="st '+x.status+'">'+(ST[x.status]||x.status)+'</span><span class="when">'+when(x.createdAt)+'・写真'+x.count+'枚'+(x.memo?'・'+esc(x.memo):'')+'</span></div>';
+        if(x.status==='waiting') h+='<div class="note">Mac が取りに来るのを待っています（ふつう1分以内）。</div><button class="link" data-c="'+x.id+'">取り消す</button>';
+        if(x.status==='running') h+='<div class="note">在庫を探して、下書きを作っています（1点5〜10分ほど）。</div>';
+        if(r.title||r.item){
+          h+='<div class="res">'+(r.title?'<div class="ttl">'+esc(r.title)+'</div>':'')+
+            (r.item?'<div><span class="k">在庫：</span>'+esc(r.item)+(r.purchasePrice?'（仕入れ '+yen(r.purchasePrice)+'）':'')+'</div>':'')+
+            (r.mgmtNo?'<div><span class="k">管理番号：</span><span class="mono">'+esc(r.mgmtNo)+'</span></div>':'')+
+            (r.price?'<div><span class="k">値段：</span>'+yen(r.price)+'</div>':'')+'</div>';
+          if(r.item&&!r.sure) h+='<div class="warnbox">在庫の結びつけは「たぶん」です。下書きを出品する前に、管理番号の品物か確かめてください。'+(r.others?'<br>ほかの候補：'+esc(r.others):'')+'</div>';
+        }
+        if(x.note) h+='<div class="note">'+esc(x.note)+'</div>';
+        return h+'</div>';
+      }).join('');
+      [].forEach.call($('jobs').querySelectorAll('[data-c]'),function(b){ b.onclick=function(){ b.disabled=true; api('POST',{action:'cancel',id:b.dataset.c}).then(load).catch(function(e){ msgBox(e.message); load(); }); }; });
+      clearTimeout(timer);
+      if(jobs.some(function(x){return x.status==='waiting'||x.status==='running'})) timer=setTimeout(load,15000);
+    }).catch(function(e){ $('jobs').innerHTML='<div class="empty">読み込めませんでした：'+esc(e.message)+'</div>'; });
+  }
+  $('reload').onclick=load;
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden) load(); });
+  load(); draw();
+  // メルカリ写真の仕上がり写真を受け取る（IndexedDB 'draftHandoff'）。受け取ったら箱から消す
+  try{
+    var oq=indexedDB.open('draftHandoff',1);
+    oq.onupgradeneeded=function(){ oq.result.createObjectStore('x'); };
+    oq.onsuccess=function(){
+      var db=oq.result, tx=db.transaction('x','readwrite'), st=tx.objectStore('x'), g=st.get('photos');
+      g.onsuccess=function(){
+        var blobs=(g.result||[]).slice(0,MAX); st.delete('photos');
+        if(!blobs.length){ db.close(); return; }
+        ld(true,'写真を受け取っています…');
+        var k=0;
+        (function next(){
+          if(k>=blobs.length){ ld(false); draw(); db.close(); return; }
+          loadBitmap(blobs[k]).then(function(b){ var it={base:toBase(b),adj:Object.assign({},ZERO),rot:0}; if(b.close) b.close(); refreshThumb(it); if(tray.length<MAX) tray.push(it); })
+            .catch(function(){}).then(function(){ k++; next(); });
+        })();
+      };
+    };
+  }catch(e){}
+
+  // ---- できたら通知（値下げ予約アプリと同じしくみ。宛先は別） ----
+  var VAPID='BMa8SIsGoY1Ph2RCer4NSgYOF8YCMzTQRLj4yvyMiCSuX5jK2wW2_v8g_eMy8BkfWWhQI39PupU40VR7S1RmaLQ';
+  function b64u(s){ s=s.replace(/-/g,'+').replace(/_/g,'/'); while(s.length%4) s+='='; var r=atob(s), a=new Uint8Array(r.length); for(var i=0;i<r.length;i++) a[i]=r.charCodeAt(i); return a; }
+  function bellOn(on){ $('bell').classList.toggle('on',!!on); $('bell').textContent=on?'🔔 通知オン':'🔔 できたら通知'; }
+  var standalone=window.navigator.standalone===true||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
+  var canPush=('serviceWorker' in navigator)&&('PushManager' in window)&&('Notification' in window);
+  $('bell').hidden=false;
+  var swReg=null;
+  if('serviceWorker' in navigator){
+    navigator.serviceWorker.register('/shitagaki/sw.js',{scope:'/shitagaki/',updateViaCache:'none'}).then(function(reg){
+      swReg=reg;
+      try{ caches.open('shitagaki-key').then(function(c){ return c.put('/shitagaki/__k', new Response(KEY)); }); }catch(e){}
+      if(reg.pushManager) reg.pushManager.getSubscription().then(function(sub){
+        if(sub&&Notification.permission==='granted'){ bellOn(true); api('POST',{action:'pushSub',sub:sub.toJSON()}).catch(function(){}); }
+      });
+    }).catch(function(){});
+  }
+  $('bell').onclick=function(){
+    if(!canPush||!standalone){ msgBox('通知は、ホーム画面に置いたこのアプリからだけオンにできます。Safariの共有ボタン →「ホーム画面に追加」で置いて、そこから開いてください。'); return; }
+    if($('bell').classList.contains('on')){ msgBox('通知はオンです。下書きができると、画面の上に出ます。'); return; }
+    msgBox('設定しています…');
+    Notification.requestPermission().then(function(p){
+      if(p!=='granted'){ msgBox('通知が許可されませんでした。iPhoneの「設定」→「通知」→「メルカリ写真」で許可できます。'); return; }
+      var go=function(reg){ return reg.pushManager.getSubscription().then(function(s){ return s||reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID)}); }); };
+      return (swReg?Promise.resolve(swReg):navigator.serviceWorker.ready).then(go).then(function(sub){
+        return api('POST',{action:'pushSub',sub:sub.toJSON()});
+      }).then(function(){ bellOn(true); msgBox('通知をオンにしました。下書きができると、画面の上に出ます。'); });
+    }).catch(function(e){ msgBox('うまくいきませんでした：'+(e&&e.message||e)); });
+  };
+})();
+</script>
+</body>
+</html>
