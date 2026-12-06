@@ -66,6 +66,9 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
 .res .k{color:var(--sub);font-size:12.5px}
 .mono{font-family:ui-monospace,Menlo,monospace;font-size:13px}
 .note{margin-top:6px;font-size:13px;color:var(--sub);line-height:1.6;white-space:pre-wrap}
+.pk{display:block;width:100%;text-align:left;margin-top:6px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:9px 11px;font-size:14px;line-height:1.45}
+.pk small{color:var(--sub)}
+.okline{margin-top:6px;font-size:13px;color:var(--ok);background:var(--okbg);border-radius:10px;padding:6px 10px}
 .warnbox{margin-top:6px;font-size:13px;color:var(--warn);background:var(--warnbg);border-radius:10px;padding:8px 10px;line-height:1.55}
 .link{border:0;background:none;color:var(--acc);font-weight:800;font-size:13px;padding:6px 0}
 .nokey{text-align:center;line-height:1.8}
@@ -464,14 +467,27 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
             (r.item?'<div><span class="k">在庫：</span>'+esc(r.item)+(r.purchasePrice?'（仕入れ '+yen(r.purchasePrice)+'）':'')+'</div>':'')+
             (r.mgmtNo?'<div><span class="k">管理番号：</span><span class="mono">'+esc(r.mgmtNo)+'</span></div>':'')+
             (r.price?'<div><span class="k">値段：</span>'+yen(r.price)+'</div>':'')+'</div>';
-          if(r.item&&!r.sure) h+='<div class="warnbox">在庫の結びつけは「たぶん」です。下書きを出品する前に、管理番号の品物か確かめてください。'+(r.others?'<br>ほかの候補：'+esc(r.others):'')+'</div>';
+        }
+        if(x.status==='done'){
+          var cs=r.cands||[];
+          if(x.pickState==='waiting') h+='<div class="warnbox">選んだ仕入れに結びつけています（数分）。</div>';
+          else if(r.sure&&r.linked) h+='<div class="okline">✓ 仕入れに結びつけて、出品済みにしました</div>';
+          else if(x.pickState==='done'&&x.pick&&x.pick.itemId==='none') h+='<div class="warnbox">仕入れには結びつけていません（どれでもない を選びました）。</div>';
+          else if(cs.length){
+            h+='<div class="warnbox">どの仕入れか決めきれませんでした。当てはまる物を押してください。</div>'+
+              cs.map(function(c){ return '<button class="pk" data-p="'+x.id+'" data-i="'+esc(c.id)+'">'+esc(c.name)+'<br><small>仕入れ '+yen(c.cost)+(c.date?'・'+esc(c.date):'')+'</small></button>'; }).join('')+
+              '<button class="pk" data-p="'+x.id+'" data-i="none"><small>どれでもない（結びつけない）</small></button>';
+          }
+          else if(!r.item) h+='<div class="warnbox">仕入れが見つかりませんでした。管理番号は入れていません。</div>';
+          if(x.pickNote) h+='<div class="note">'+esc(x.pickNote)+'</div>';
         }
         if(x.note) h+='<div class="note">'+esc(x.note)+'</div>';
         return h+'</div>';
       }).join('');
+      [].forEach.call($('jobs').querySelectorAll('[data-p]'),function(b){ b.onclick=function(){ b.disabled=true; api('POST',{action:'pick',id:b.dataset.p,itemId:b.dataset.i}).then(load).catch(function(e){ msgBox(e.message); load(); }); }; });
       [].forEach.call($('jobs').querySelectorAll('[data-c]'),function(b){ b.onclick=function(){ b.disabled=true; api('POST',{action:'cancel',id:b.dataset.c}).then(load).catch(function(e){ msgBox(e.message); load(); }); }; });
       clearTimeout(timer);
-      if(jobs.some(function(x){return x.status==='waiting'||x.status==='running'})) timer=setTimeout(load,15000);
+      if(jobs.some(function(x){return x.status==='waiting'||x.status==='running'||x.pickState==='waiting'})) timer=setTimeout(load,15000);
     }).catch(function(e){ $('jobs').innerHTML='<div class="empty">読み込めませんでした：'+esc(e.message)+'</div>'; });
   }
   $('reload').onclick=load;
