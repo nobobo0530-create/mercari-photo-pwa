@@ -152,7 +152,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     <input class="t" id="price" inputmode="numeric" placeholder="例：29800" autocomplete="off">
     <p class="hint">送ると、Mac が在庫からこの商品を探して管理番号を結びつけ、売上管理アプリの出品文とタイトルを入れて、メルカリの<b>下書き</b>に保存します（出品はしません）。</p>
   </section>
-  <section class="card">
+  <section class="card" id="jobsCard">
     <div class="sh"><span class="no">3</span>作った下書き<span style="flex:1"></span><button class="link" id="reload">更新</button></div>
     <div id="jobs"><div class="empty">読み込み中…</div></div>
   </section>
@@ -592,6 +592,8 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       [].forEach.call($('jobs').querySelectorAll('[data-p]'),function(b){ b.onclick=function(){ b.disabled=true; api('POST',{action:'pick',id:b.dataset.p,itemId:b.dataset.i}).then(load).catch(function(e){ msgBox(e.message); load(); }); }; });
       [].forEach.call($('jobs').querySelectorAll('[data-r]'),function(b){ b.onclick=function(){ openPick(b.dataset.r); }; });
       [].forEach.call($('jobs').querySelectorAll('[data-c]'),function(b){ b.onclick=function(){ b.disabled=true; api('POST',{action:'cancel',id:b.dataset.c}).then(load).catch(function(e){ msgBox(e.message); load(); }); }; });
+      // 最初の画面の「作った下書き・結びつけの結果を見る」から来た時は、一覧まで下げる（2026-12-07）
+      if(location.hash==='#jobs'&&!load.scrolled){ load.scrolled=true; try{ $('jobsCard').scrollIntoView({block:'start'}); }catch(e){} }
       clearTimeout(timer);
       if(jobs.some(function(x){return x.status==='waiting'||x.status==='running'||x.pickState==='waiting'})) timer=setTimeout(load,15000);
     }).catch(function(e){ $('jobs').innerHTML='<div class="empty">読み込めませんでした：'+esc(e.message)+'</div>'; });
