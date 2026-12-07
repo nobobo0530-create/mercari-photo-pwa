@@ -23,7 +23,7 @@
     <div class="sample" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
     <p>写真アプリから、出品する写真を<br>まとめて選んでください（11枚以上なら10枚に収めます）</p>
     <button type="button" class="pick primary">写真を選ぶ</button>
-    <p class="note">写真はこのiPhoneの中だけで加工します。外へ送るのは「📝 メルカリの下書きに保存」を押した時だけです。</p>
+    <p class="note">写真はこのiPhoneの中だけで加工します。外へ送るのは「📝 メルカリの下書きに保存」と「✨ 白抜き」を押した時だけです（白抜きは Mac で白くして、見終わったら消します）。</p>
   </section>
 
   <section id="work" hidden>
@@ -62,7 +62,8 @@
     <p id="summary" class="summary"></p>
     <p id="status" class="status" aria-live="polite"></p>
     <div class="pickbar">
-      <p class="hint2">写真をタップして選ぶと、選んだ写真だけ保存できます。</p>
+      <p class="hint2">写真をタップして選ぶと、選んだ写真だけ保存・白抜きできます。</p>
+      <button type="button" id="wb-pick" class="primary small" hidden>✨ 白抜き</button>
       <button type="button" id="clear-pick" class="ghost small" hidden>選択をやめる</button>
     </div>
     <div id="grid" class="grid"></div>
@@ -80,6 +81,7 @@
       <button type="button" id="act-zoom" class="ghost">アップ</button>
       <button type="button" id="act-rotate" class="ghost">回転</button>
       <button type="button" id="act-remove" class="ghost">外す</button>
+      <button type="button" id="act-unwb" class="ghost" hidden>白抜きを戻す</button>
       <button type="button" id="act-cancel" class="ghost">やめる</button>
     </div>
   </div>
@@ -104,6 +106,16 @@
   </div>
 </div>
 
+
+<div id="wb" class="wbbox" hidden role="dialog" aria-modal="true" aria-labelledby="wb-title">
+  <p class="etitle" id="wb-title">背景を白くしています…</p>
+  <p class="hint2" id="wb-msg" aria-live="polite"></p>
+  <div id="wb-list" class="wblist"></div>
+  <div class="erow wbbtns">
+    <button type="button" id="wb-cancel" class="ghost">やめる</button>
+    <button type="button" id="wb-ok" class="primary" hidden>使う</button>
+  </div>
+</div>
 
 <script src="js/app.js"></script>
 <script>

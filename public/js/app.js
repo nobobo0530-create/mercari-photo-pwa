@@ -1,5 +1,6 @@
 // メルカリ写真 — たくさんの写真を、正方形・明るく整えて、まとめ写真も使って10枚に収める
 // すべてiPhoneの中で処理する。写真を外へ出すのは「📝 メルカリの下書きに保存」を押した時だけ（Mac の Claude が下書きを作るため。2026-12-06）
+// と「✨ 白抜き」を押した時だけ（Mac の Vision で背景を白くして返す。見終わったら消す。2026-12-07）
 
 const SIZE = 1080;            // メルカリ向けの出力サイズ
 const OUT_COUNT = 10;         // 収める枚数
@@ -371,7 +372,7 @@ function groupKey(g) {
   const look = `${state.mode}|${state.bright}|${state.pink}|${currentSat()}|${currentDelta().join(',')}`;
   return look + '|' + g.map((pos) => {
     const id = state.order[pos], c = state.items[id].crop;
-    return `${id}r${state.items[id].rot || 0}:${c.cx.toFixed(3)},${c.cy.toFixed(3)},${c.z.toFixed(2)}`;
+    return `${id}r${state.items[id].rot || 0}w${state.items[id].wb ? 1 : 0}:${c.cx.toFixed(3)},${c.cy.toFixed(3)},${c.z.toFixed(2)}`;
   }).join(';');
 }
 
@@ -537,6 +538,7 @@ async function rotatePos(pos) {
   try { bmp.close(); } catch (_) {}
   const { src, thumb } = await encodePhoto(c);
   URL.revokeObjectURL(it.thumb);
+  if (it.orig) { URL.revokeObjectURL(it.orig.thumb); delete it.orig; }   // 回した後は、白抜きを戻せない（向きが合わなくなるため）
   Object.assign(it, { src, thumb, w: c.width, h: c.height, rot: ((it.rot || 0) + 1) % 4, crop: { cx: 0.5, cy: 0.5, z: 1 } });
   setStatus('右に回しました');
   scheduleReprocess();
@@ -593,6 +595,141 @@ function toDraft() {
   };
 }
 
+// ---------- 背景の白抜き（2026-12-07） ----------
+// 仕上がりで選んだ写真（まとめ写真なら中の写真ぜんぶ）を Mac へ送る → Mac が Vision で背景を白くして返す →
+// 元の写真と並べて見比べ、「使う」にした写真だけ差し替える。差し替えた写真は「並べ替え・編集」で「白抜きを戻す」ができる。
+const wb = { wid: null, ids: [], results: [], urls: [], use: new Set(), stop: false };
+function wbKey() { try { return localStorage.getItem('shitagakiKey') || localStorage.getItem('nesageKey') || ''; } catch (e) { return ''; } }
+async function wbApi(method, body, qs) {
+  const r = await fetch('/api/shitagaki' + (qs || ''), { method, headers: { 'Content-Type': 'application/json', 'x-nesage-key': wbKey() }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) throw new Error(j.error || ('エラー ' + r.status));
+  return j;
+}
+const blobToB64 = (blob) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = rej; fr.readAsDataURL(blob); });
+function b64ToBlob(b64) { const bin = atob(b64); const a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return new Blob([a], { type: 'image/jpeg' }); }
+async function wbShrink(blob) {
+  if (blob.size < 2000000) return blob;
+  const bmp = await createImageBitmap(blob);
+  const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+  c.getContext('2d').drawImage(bmp, 0, 0); try { bmp.close(); } catch (_) {}
+  return new Promise((res) => c.toBlob(res, 'image/jpeg', 0.85));
+}
+function wbTargets() {
+  const groups = currentGroups(), ids = [];
+  [...state.picked].sort((a, b) => a - b).forEach((i) => (groups[i] || []).forEach((pos) => { const id = state.order[pos]; if (!ids.includes(id)) ids.push(id); }));
+  return ids.slice(0, 20);
+}
+function wbShow(title, msg) {
+  $('#wb-title').textContent = title; $('#wb-msg').textContent = msg || '';
+  $('#wb-list').innerHTML = ''; $('#wb-ok').hidden = true;
+  els.wb.hidden = false; document.body.style.overflow = 'hidden';
+}
+function wbClose() {
+  els.wb.hidden = true; document.body.style.overflow = '';
+  wb.urls.forEach((u) => URL.revokeObjectURL(u)); wb.urls = [];
+}
+function wbFail(msg) { $('#wb-title').textContent = '白くできませんでした'; $('#wb-msg').textContent = msg; $('#wb-ok').hidden = true; $('#wb-cancel').textContent = '閉じる'; }
+async function wbStart() {
+  const ids = wbTargets();
+  if (!ids.length || state.busy) return;
+  if (!wbKey()) { setStatus('最初の1回だけ合言葉が要ります。「📝 メルカリの下書きに保存」の画面で合言葉を入れてから、もう一度押してください'); return; }
+  Object.assign(wb, { stop: false, ids, results: [], use: new Set(), wid: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) });
+  $('#wb-cancel').textContent = 'やめる';
+  wbShow(`${ids.length}枚を Mac へ送っています…`, '');
+  try {
+    for (let k = 0; k < ids.length; k++) {
+      if (wb.stop) return;
+      $('#wb-msg').textContent = `${k + 1} / ${ids.length}枚`;
+      await wbApi('POST', { action: 'wbphoto', wid: wb.wid, n: k + 1, data: await blobToB64(await wbShrink(state.items[ids[k]].src)) });
+    }
+    await wbApi('POST', { action: 'wbsubmit', wid: wb.wid, count: ids.length });
+  } catch (e) { wbFail('送れませんでした（' + e.message + '）。電波のよい所でもう一度押してください'); return; }
+  wbPoll(Date.now(), wb.wid);
+}
+async function wbPoll(t0, wid) {
+  if (wb.stop || wid !== wb.wid) return;
+  let j = null;
+  try { j = (await wbApi('GET', null, '?wb=' + wid)).job; } catch (e) {}
+  if (wb.stop || wid !== wb.wid) return;
+  if (j) {
+    if (j.status === 'waiting') { $('#wb-title').textContent = 'Mac が受け取るのを待っています…'; $('#wb-msg').textContent = 'ふつうは30秒ほど。Mac が別の仕事（値下げ・出品）をしている時は、数分かかります。この画面のまま待ってください'; }
+    else if (j.status === 'running') { $('#wb-title').textContent = 'Mac が背景を白くしています…'; $('#wb-msg').textContent = `${j.done || 0} / ${j.count}枚`; }
+    else if (j.status === 'done') { wbFetch(j); return; }
+    else { wbFail(j.note || 'もう一度押してください'); return; }
+  }
+  if (Date.now() - t0 > 15 * 60 * 1000) { wbFail('15分たっても Mac が受け取りませんでした（Mac が眠っているかもしれません）。あとでもう一度押してください'); wbApi('POST', { action: 'wbpurge', wid }).catch(() => {}); return; }
+  setTimeout(() => wbPoll(t0, wid), 3000);
+}
+async function wbFetch(j) {
+  $('#wb-title').textContent = '仕上がりを受け取っています…'; $('#wb-msg').textContent = '';
+  const none = new Set(j.none || []);
+  for (let k = 0; k < wb.ids.length; k++) {
+    if (wb.stop) return;
+    let blob = null;
+    if (!none.has(k + 1)) { try { blob = b64ToBlob((await wbApi('GET', null, `?wbres=1&wid=${wb.wid}&n=${k + 1}`)).data); } catch (e) {} }
+    wb.results[k] = blob;
+    if (blob) wb.use.add(k);
+  }
+  wbApi('POST', { action: 'wbpurge', wid: wb.wid }).catch(() => {});   // 受け取ったら、預けた写真は消す
+  wbReview();
+}
+function wbOkLabel() { const n = wb.use.size; $('#wb-ok').disabled = !n; $('#wb-ok').textContent = n ? `${n}枚を白い写真にする` : '使う写真を選んでください'; }
+function wbReview() {
+  $('#wb-title').textContent = '見比べて、使う写真を選んでください';
+  $('#wb-msg').textContent = '左が元の写真、右が白くした写真です。右をタップすると「使う／使わない」が切り替わります';
+  const list = $('#wb-list'); list.innerHTML = '';
+  wb.ids.forEach((id, k) => {
+    const row = document.createElement('div'); row.className = 'wbrow';
+    const a = document.createElement('img'); a.src = state.items[id].thumb; a.alt = `${k + 1}枚目の元の写真`;
+    const r = document.createElement('button'); r.type = 'button';
+    if (wb.results[k]) {
+      r.className = 'wbafter' + (wb.use.has(k) ? ' on' : '');
+      const u = URL.createObjectURL(wb.results[k]); wb.urls.push(u);
+      const im = document.createElement('img'); im.src = u; im.alt = `${k + 1}枚目の白くした写真`;
+      const t = document.createElement('span'); t.className = 'wbtag';
+      const paint = () => { r.classList.toggle('on', wb.use.has(k)); t.textContent = wb.use.has(k) ? '✓ 使う' : '使わない'; r.setAttribute('aria-pressed', wb.use.has(k) ? 'true' : 'false'); };
+      r.append(im, t); paint();
+      r.addEventListener('click', () => { if (wb.use.has(k)) wb.use.delete(k); else wb.use.add(k); paint(); wbOkLabel(); });
+    } else {
+      r.className = 'wbafter'; r.disabled = true; r.textContent = '白くできませんでした（品物が見つからない写真）';
+    }
+    row.append(a, r); list.appendChild(row);
+  });
+  $('#wb-cancel').textContent = 'やめる（元のまま）';
+  $('#wb-ok').hidden = false; wbOkLabel();
+}
+async function wbApply() {
+  const pairs = [...wb.use].map((k) => [wb.ids[k], wb.results[k]]).filter((p) => p[1] && state.items[p[0]]);
+  wbClose();
+  setStatus('白い写真に差し替えています…');
+  for (const [id, blob] of pairs) {
+    const it = state.items[id];
+    const bmp = await createImageBitmap(blob);
+    const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+    const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.drawImage(bmp, 0, 0);
+    try { bmp.close(); } catch (_) {}
+    const params = analyze(ctx.getImageData(0, 0, c.width, c.height).data);
+    const { src, thumb } = await encodePhoto(c);
+    if (!it.orig) it.orig = { src: it.src, thumb: it.thumb, w: it.w, h: it.h, params: it.params };
+    else URL.revokeObjectURL(it.thumb);
+    Object.assign(it, { src, thumb, w: c.width, h: c.height, params, wb: 1 });
+  }
+  state.picked.clear();
+  setStatus(`${pairs.length}枚の背景を白くしました。戻す時は「並べ替え・編集」でその写真を選んで「白抜きを戻す」`);
+  scheduleReprocess();
+}
+function wbUndo() {
+  if (state.selected == null) return;
+  const it = state.items[state.order[state.selected]];
+  if (!it || !it.orig) return;
+  URL.revokeObjectURL(it.thumb);
+  Object.assign(it, it.orig, { wb: 0 }); delete it.orig;
+  state.selected = null;
+  setStatus('白抜きを戻しました');
+  scheduleReprocess();
+}
+
 // ---------- 画面 ----------
 
 function setStatus(t) { if (els.status) els.status.textContent = t; }
@@ -643,6 +780,9 @@ function render() {
   els.toDraft.textContent = pickN ? `📝 選んだ${Math.min(pickN, 10)}枚でメルカリの下書きに保存` : '📝 メルカリの下書きに保存';
   els.saveAll.textContent = !outN ? 'まとめて保存' : pickN ? `選んだ${pickN}枚を保存` : `${outN}枚まとめて保存`;
   els.clearPick.hidden = !pickN;
+  els.wbPick.hidden = !pickN;
+  els.wbPick.disabled = state.busy;
+  els.wbPick.textContent = `✨ ${pickN}枚を白抜き`;
   els.bright.value = state.bright;
   els.pink.value = state.pink;
   els.brightVal.textContent = state.bright;
@@ -735,6 +875,11 @@ function renderArrange() {
       n.className = 'snum'; n.textContent = num;
       b.appendChild(n);
     }
+    if (it.wb) {
+      const w = document.createElement('span');
+      w.className = 'wbbadge'; w.textContent = '白抜き';
+      b.appendChild(w);
+    }
     if (it.crop.z > 1.001) {
       const z = document.createElement('span');
       z.className = 'zbadge'; z.textContent = 'アップ';
@@ -788,6 +933,8 @@ function renderArrange() {
   });
   els.actions.hidden = state.selected == null;
   document.body.classList.toggle('has-actions', state.selected != null);
+  const selIt = state.selected != null ? state.items[state.order[state.selected]] : null;
+  $('#act-unwb').hidden = !(selIt && selIt.orig);
 }
 
 function onSourceTap(pos) {
@@ -924,7 +1071,7 @@ function init() {
     input: $('#file'), saveAll: $('#save-all'), toDraft: $('#to-draft'),
     bright: $('#bright'), pink: $('#pink'), brightVal: $('#bright-val'), pinkVal: $('#pink-val'), pinkWrap: $('#pink-wrap'), sat: $('#sat'), satVal: $('#sat-val'), tints: $('#tints'),
     singlesWrap: $('#singles-wrap'), singlesVal: $('#singles-val'), singlesMinus: $('#singles-minus'), singlesPlus: $('#singles-plus'),
-    summary: $('#summary'), clearPick: $('#clear-pick'), arrange: $('#arrange'), actions: $('#actions'),
+    summary: $('#summary'), clearPick: $('#clear-pick'), arrange: $('#arrange'), actions: $('#actions'), wbPick: $('#wb-pick'), wb: $('#wb'),
     editor: $('#editor'), frame: $('#frame'), editImg: $('#edit-img'), zoom: $('#zoom'), zoomVal: $('#zoom-val'),
   });
   initEditor();
@@ -940,6 +1087,10 @@ function init() {
   els.saveAll.addEventListener('click', saveAll);
   els.toDraft.addEventListener('click', toDraft);
   els.clearPick.addEventListener('click', () => { state.picked.clear(); renderGrid(); render(); });
+  els.wbPick.addEventListener('click', wbStart);
+  $('#wb-ok').addEventListener('click', wbApply);
+  $('#wb-cancel').addEventListener('click', () => { const w = wb.wid; wb.stop = true; wbClose(); if (w) wbApi('POST', { action: 'wbpurge', wid: w }).catch(() => {}); });
+  $('#act-unwb').addEventListener('click', wbUndo);
 
   els.bright.addEventListener('input', (e) => { state.bright = +e.target.value; scheduleReprocess(); });
   els.pink.addEventListener('input', (e) => { state.pink = +e.target.value; scheduleReprocess(); });

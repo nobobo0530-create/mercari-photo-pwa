@@ -144,3 +144,20 @@ button.thumb { border: 0; cursor: pointer; }
 .summary.over { color: #c2410c; }
 body.has-actions { padding-bottom: calc(240px + var(--safe-b)); }
 .tname { white-space: nowrap; font-size: 10.5px; letter-spacing: -0.02em; }
+
+/* 背景の白抜き（2026-12-07）：元の写真と白くした写真を左右に並べて、使う写真を選ぶ */
+.wbbox { position: fixed; inset: 0; z-index: 40; background: var(--bg); overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.wbbox .etitle { font-size: 16px; }
+.wbbox .hint2 { margin: 0; }
+.wblist { display: flex; flex-direction: column; gap: 10px; flex: 1; }
+.wbrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.wbrow > img, .wbafter { width: 100%; aspect-ratio: 1; border-radius: 10px; object-fit: cover; background: var(--line); }
+.wbafter { position: relative; padding: 0; overflow: hidden; background: #fff; border: 3px solid var(--line); font-size: 12px; color: var(--muted); }
+.wbafter img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+.wbafter.on { border-color: var(--accent); }
+.wbtag { position: absolute; left: 6px; bottom: 6px; font-size: 12px; font-weight: 700; border-radius: 7px; padding: 2px 8px; background: rgba(0,0,0,.55); color: #fff; }
+.wbafter.on .wbtag { background: var(--accent); color: var(--accent-fg); }
+.wbbtns { width: 100%; position: sticky; bottom: 0; background: var(--bg); padding-top: 8px; }
+.wbbadge { position: absolute; left: 2px; bottom: 2px; font-size: 10px; background: #fff; color: #333; border-radius: 5px; padding: 0 4px; box-shadow: 0 0 0 1px rgba(0,0,0,.2); }
+
