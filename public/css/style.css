@@ -35,7 +35,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .primary:disabled { opacity: .45; }
 .ghost { background: transparent; color: var(--fg); border: 1px solid var(--line); }
 
-.empty { text-align: center; padding-block: 40px; display: grid; gap: 16px; justify-items: center; }
+.empty { text-align: center; padding-block: 12px 24px; display: grid; gap: 14px; }
+.bigpick { min-height: 52dvh; width: 100%; border: 2px dashed var(--accent); border-radius: 20px; background: transparent; color: var(--accent); font: inherit; font-size: 22px; font-weight: 700; display: grid; place-content: center; gap: 10px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.bigpick:active { background: rgba(0,0,0,.04); }
+.bigpick .bigicon { font-size: 56px; line-height: 1; }
+.bigpick small { font-size: 13px; font-weight: 400; color: var(--muted); }
 .empty p { margin: 0; }
 .empty .note { color: var(--muted); font-size: 12px; }
 .sample { display: grid; grid-template-columns: repeat(2, 56px); gap: 6px; }
