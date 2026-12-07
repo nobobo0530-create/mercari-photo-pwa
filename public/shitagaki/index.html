@@ -6,9 +6,9 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="メルカリ写真">
+<meta name="apple-mobile-web-app-title" content="下書き作成">
 <link rel="manifest" href="/manifest.json">
-<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/icon-180.png?v=2">
 <link rel="icon" href="/icons/icon-192.png">
 <title>メルカリ下書き</title>
 <style>
@@ -641,7 +641,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     if($('bell').classList.contains('on')){ msgBox('通知はオンです。下書きができると、画面の上に出ます。'); return; }
     msgBox('設定しています…');
     Notification.requestPermission().then(function(p){
-      if(p!=='granted'){ msgBox('通知が許可されませんでした。iPhoneの「設定」→「通知」→「メルカリ写真」で許可できます。'); return; }
+      if(p!=='granted'){ msgBox('通知が許可されませんでした。iPhoneの「設定」→「通知」→「下書き作成」で許可できます。'); return; }
       var go=function(reg){ return reg.pushManager.getSubscription().then(function(s){ return s||reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID)}); }); };
       return (swReg?Promise.resolve(swReg):navigator.serviceWorker.ready).then(go).then(function(sub){
         return api('POST',{action:'pushSub',sub:sub.toJSON()});
