@@ -75,6 +75,18 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
 .inv .in{font-weight:700;font-size:13.5px}
 .inv a{color:var(--sel)}
 .okline{margin-top:6px;font-size:13px;color:var(--ok);background:var(--okbg);border-radius:10px;padding:6px 10px}
+.pkr{display:flex;gap:10px;align-items:center;width:100%;text-align:left;margin-top:6px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:8px;font-size:12.5px;line-height:1.5}
+.pkr img,.pkr .nophoto{width:56px;height:56px;object-fit:cover;border-radius:8px;flex:none;background:var(--seg)}
+.pkr .pb{min-width:0;flex:1}
+.pkr .pn{font-weight:700;font-size:13.5px;word-break:break-all}
+.pkr small{display:block;color:var(--sub)}
+.pkr.cur{border-color:var(--ok);background:var(--okbg)}
+.pkr .cb{display:inline-block;font-size:11px;font-weight:800;color:var(--ok);margin-right:6px}
+.srow{display:flex;gap:8px}.srow input{flex:1;min-width:0}
+.pkh{font-size:12px;font-weight:800;color:var(--sub);margin:16px 0 0}
+.askbar{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--card);border-top:1.5px solid var(--line);box-shadow:0 -6px 20px rgba(0,0,0,.15);padding:14px max(16px,env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.askbar .aq{max-width:520px;margin:0 auto}
+.askbar .at{font-size:14px;line-height:1.6;margin-bottom:10px}
 .warnbox{margin-top:6px;font-size:13px;color:var(--warn);background:var(--warnbg);border-radius:10px;padding:8px 10px;line-height:1.55}
 .link{border:0;background:none;color:var(--acc);font-weight:800;font-size:13px;padding:6px 0}
 .nokey{text-align:center;line-height:1.8}
@@ -179,6 +191,24 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     </div>
     <p class="hint">色温度：右へ動かすと暖かい色（黄み）、左へ動かすと冷たい色（青み）になります。指を離すと、すぐに見た目へ入ります。</p>
   </div>
+</div>
+
+<!-- 仕入れの選び直し -->
+<div class="sheet" id="sPick" hidden>
+  <div class="top"><button class="back" id="pkBack">‹</button><b>仕入れを選び直す</b></div>
+  <div class="sbody">
+    <div class="hint" id="pkHead" style="margin-top:0"></div>
+    <div id="pkCands"></div>
+    <div class="pkh">仕入れを探す</div>
+    <div class="srow" style="margin-top:6px"><input class="t" id="pkQ" placeholder="例：ミンク 黒 ／ ブランド名 ／ 管理番号" autocomplete="off" autocapitalize="off" enterkeyhint="search"><button class="chipb" id="pkGo">探す</button></div>
+    <p class="hint" style="margin-top:6px">品名・ブランド・管理番号にある言葉で探します（売れた物は出ません）。新しく仕入れた順に20件まで。</p>
+    <div id="pkRes"></div>
+    <button class="pk" id="pkNone" style="margin-top:16px"><small>どれでもない（結びつけを外す）</small></button>
+    <div style="height:150px"></div>
+  </div>
+  <div class="askbar" id="pkAsk" hidden><div class="aq"><div class="at" id="pkAt"></div>
+    <button class="go" id="pkYes">はい、結びつけ直す</button>
+    <button class="go sec" id="pkNo" style="margin-top:8px">やめる</button></div></div>
 </div>
 
 <div class="overlay" id="ov" hidden><div class="spinner"></div><div id="ovMsg">読み込み中…</div></div>
@@ -455,13 +485,72 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     });
   };
 
+  // ---- 仕入れの選び直し（2026-12-07 ユーザー「違ってた場合に、他の仕入れの選択もできて」） ----
+  var JOBS={}, pkJob=null, pkSeq=0, pkItems={}, pkTarget=null, pkBusy=false;
+  function curLinked(x){ return x.linkedId||((x.pickState==='done'&&x.pick&&x.pick.itemId&&x.pick.itemId!=='none')?x.pick.itemId:''); }
+  function thumbOk(t){ return /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(String(t||'')); }
+  function pkRow(c,cur){
+    var line=[]; if(c.date) line.push(esc(c.date)); if(c.cost) line.push('仕入れ '+yen(c.cost)); if(c.status) line.push(esc(c.status));
+    return '<button class="pkr'+(cur?' cur':'')+'" data-pi="'+esc(c.id)+'"'+(cur?' disabled':'')+'>'+(thumbOk(c.thumb)?'<img src="'+c.thumb+'" alt="">':'<div class="nophoto"></div>')+
+      '<div class="pb"><div class="pn">'+(cur?'<span class="cb">今の結びつけ</span>':'')+esc(c.name)+'</div><small>'+line.join('・')+'</small>'+(c.mgmtNo?'<small>管理番号 <span class="mono">'+esc(c.mgmtNo)+'</span></small>':'')+'</div></button>';
+  }
+  function pkBind(box){
+    [].forEach.call(box.querySelectorAll('[data-pi]'),function(b){ b.onclick=function(){ pkAsk(b.dataset.pi); }; });
+  }
+  function pkClose(){ $('sPick').hidden=true; $('pkAsk').hidden=true; document.body.style.overflow=''; pkJob=null; pkTarget=null; }
+  function openPick(jid){
+    var x=JOBS[jid]; if(!x) return;
+    pkJob=x; pkItems={}; pkTarget=null; pkBusy=false; pkSeq++;
+    var cur=curLinked(x), r=x.result||{};
+    $('pkHead').textContent=(r.title?'「'+r.title+'」の仕入れ。':'')+(cur||(r.linked&&r.item)?'今は「'+(r.item||'選んだ仕入れ')+'」に結びついています。違う時は、下から選び直してください。':'今は仕入れに結びついていません。下から選んでください。');
+    var cs=(r.cands||[]).filter(function(c){ return c.id; });
+    cs.forEach(function(c){ pkItems[c.id]=c; });
+    $('pkCands').innerHTML=cs.length?'<div class="pkh">Mac が見つけた候補</div>'+cs.map(function(c){ return pkRow(c,c.id===cur); }).join(''):'';
+    pkBind($('pkCands'));
+    $('pkQ').value=''; $('pkRes').innerHTML=''; $('pkAsk').hidden=true;
+    $('sPick').hidden=false; document.body.style.overflow='hidden'; $('sPick').scrollTop=0;
+  }
+  function pkSearch(){
+    var q=$('pkQ').value.trim(); if(!q||!pkJob) return;
+    var my=++pkSeq, cur=curLinked(pkJob);
+    $('pkRes').innerHTML='<p class="hint">探しています…</p>';
+    api('GET',null,'?invq='+encodeURIComponent(q)).then(function(j){
+      if(my!==pkSeq||!pkJob) return;
+      var it=j.items||[];
+      it.forEach(function(c){ pkItems[c.id]=c; });
+      $('pkRes').innerHTML=it.length?'<div class="pkh">見つかった仕入れ（'+it.length+'件）</div>'+it.map(function(c){ return pkRow(c,c.id===cur); }).join(''):'<p class="hint">見つかりませんでした。言葉を減らすか、別の言い方（例：「黒」→「ブラック」）で探してください。</p>';
+      pkBind($('pkRes'));
+    }).catch(function(e){ if(my===pkSeq) $('pkRes').innerHTML='<p class="hint">探せませんでした：'+esc(e.message)+'</p>'; });
+  }
+  function pkAsk(id){
+    var c=id==='none'?null:pkItems[id]; if(id!=='none'&&!c) return;
+    pkTarget=id;
+    var hasOld=!!(pkJob&&(curLinked(pkJob)||(pkJob.result&&pkJob.result.linked)));
+    $('pkAt').innerHTML=(c?'<b>'+esc(c.name)+'</b><br>'+[c.date?esc(c.date):'',c.cost?'仕入れ '+yen(c.cost):'',c.status?esc(c.status):''].filter(Boolean).join('・')+(c.mgmtNo?'<br>管理番号 <span class="mono">'+esc(c.mgmtNo)+'</span>':'')+'<br>この仕入れに結びつけ直しますか？':'結びつけを外しますか？')+
+      '<br><small style="color:var(--sub)">'+(hasOld?'今の結びつけは元に戻します。':'')+(c?'新しい仕入れに管理番号をつけ、メルカリの下書きの説明文も書き直します（数分かかります）。':'下書きの説明文はそのままです。')+'</small>';
+    $('pkYes').textContent=c?'はい、結びつけ直す':'はい、外す'; $('pkYes').disabled=false;
+    $('pkAsk').hidden=false;
+  }
+  function pkSend(){
+    if(pkBusy||!pkJob||!pkTarget) return;
+    pkBusy=true; $('pkYes').disabled=true; $('pkYes').textContent='送っています…';
+    var jid=pkJob.id, t=pkTarget;
+    api('POST',{action:'pick',id:jid,itemId:t}).then(function(){
+      pkClose(); msgBox('Mac が結びつけ直しています（数分）。できたら下の「作った下書き」に出ます。'); load();
+    }).catch(function(e){ pkBusy=false; $('pkYes').disabled=false; $('pkYes').textContent='もう一度押す'; $('pkAt').innerHTML+='<br><span style="color:var(--red)">うまくいきませんでした：'+esc(e.message)+'</span>'; });
+  }
+  $('pkBack').onclick=pkClose; $('pkGo').onclick=pkSearch; $('pkNone').onclick=function(){ pkAsk('none'); };
+  $('pkQ').addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); pkSearch(); } });
+  $('pkNo').onclick=function(){ pkTarget=null; $('pkAsk').hidden=true; };
+  $('pkYes').onclick=pkSend;
+
   // ---- 作った下書きの一覧 ----
   var ST={waiting:'待ち',running:'作成中',done:'下書きに保存',failed:'うまくいかず',cancelled:'取り消し'};
   function when(s){ if(!s) return ''; var d=new Date(s); return (d.getMonth()+1)+'/'+d.getDate()+' '+d.getHours()+':'+String(d.getMinutes()).padStart(2,'0'); }
   var timer=null;
   function load(){
     api('GET').then(function(j){
-      var jobs=j.jobs||[];
+      var jobs=j.jobs||[]; JOBS={}; jobs.forEach(function(x){ JOBS[x.id]=x; });
       if(!jobs.length){ $('jobs').innerHTML='<div class="empty">まだありません。写真を選んで送ると、ここに出ます。</div>'; }
       else $('jobs').innerHTML=jobs.slice(0,15).map(function(x){
         var r=x.result||{};
@@ -476,7 +565,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
         }
         if(x.status==='done'){
           var cs=r.cands||[];
-          if(x.pickState==='waiting') h+='<div class="warnbox">選んだ仕入れに結びつけています（数分）。</div>';
+          if(x.pickState==='waiting') h+='<div class="warnbox">Mac が結びつけ直しています…（数分）。終わると、下書きの説明文も新しい管理番号になります。</div>';
           else if(r.sure&&r.linked) h+='<div class="okline">✓ 仕入れに結びつけて、出品済みにしました</div>';
           else if(x.pickState==='done'&&x.pick&&x.pick.itemId==='none') h+='<div class="warnbox">仕入れには結びつけていません（どれでもない を選びました）。</div>';
           else if(cs.length){
@@ -495,11 +584,13 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
               (v.url?'<div><a href="'+esc(v.url)+'" target="_blank" rel="noopener">仕入れた時の商品ページ</a></div>':'')+'</div></div>';
           }
           if(x.pickNote) h+='<div class="note">'+esc(x.pickNote)+'</div>';
+          if(x.pickState!=='waiting') h+='<button class="link" data-r="'+x.id+'">仕入れを選び直す</button>';
         }
         if(x.note) h+='<div class="note">'+esc(x.note)+'</div>';
         return h+'</div>';
       }).join('');
       [].forEach.call($('jobs').querySelectorAll('[data-p]'),function(b){ b.onclick=function(){ b.disabled=true; api('POST',{action:'pick',id:b.dataset.p,itemId:b.dataset.i}).then(load).catch(function(e){ msgBox(e.message); load(); }); }; });
+      [].forEach.call($('jobs').querySelectorAll('[data-r]'),function(b){ b.onclick=function(){ openPick(b.dataset.r); }; });
       [].forEach.call($('jobs').querySelectorAll('[data-c]'),function(b){ b.onclick=function(){ b.disabled=true; api('POST',{action:'cancel',id:b.dataset.c}).then(load).catch(function(e){ msgBox(e.message); load(); }); }; });
       clearTimeout(timer);
       if(jobs.some(function(x){return x.status==='waiting'||x.status==='running'||x.pickState==='waiting'})) timer=setTimeout(load,15000);
