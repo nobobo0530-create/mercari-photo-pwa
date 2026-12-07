@@ -69,7 +69,7 @@
     <div id="grid" class="grid"></div>
 
     <h2 class="h2">並べ替え・編集</h2>
-    <p class="hint2">写真をタップして選び、別の写真をタップすると入れ替わります。選んだ写真は「アップ」「回転」「外す」ができます。まとめ写真は − ＋ で分割数を変えられます。</p>
+    <p class="hint2">写真をタップして選び、別の写真をタップすると入れ替わります。選んだ写真は「アップ」「切り取り」「回転」「外す」ができます。切り取りは好きな形（長方形）にできます。まとめ写真は − ＋ で分割数を変えられます。</p>
     <div id="arrange" class="arrange"></div>
   </section>
 </main>
@@ -79,6 +79,7 @@
     <span>入れ替える写真をタップ</span>
     <div class="abtns">
       <button type="button" id="act-zoom" class="ghost">アップ</button>
+      <button type="button" id="act-crop" class="ghost">切り取り</button>
       <button type="button" id="act-rotate" class="ghost">回転</button>
       <button type="button" id="act-remove" class="ghost">外す</button>
       <button type="button" id="act-unwb" class="ghost" hidden>白抜きを戻す</button>
@@ -106,6 +107,26 @@
   </div>
 </div>
 
+
+<div id="cropper" class="editor" hidden>
+  <p class="etitle">四隅をドラッグして、残したいところを決める</p>
+  <div class="cwrap" id="cwrap">
+    <div id="cbox" class="cbox"><img id="cimg" alt="切り取り中の写真" draggable="false"><div id="cshade" class="cshade"></div></div>
+    <div id="crect" class="crect">
+      <i class="ce ce-n" data-h="n"></i><i class="ce ce-s" data-h="s"></i><i class="ce ce-w" data-h="w"></i><i class="ce ce-e" data-h="e"></i>
+      <i class="ch ch-nw" data-h="nw"></i><i class="ch ch-ne" data-h="ne"></i><i class="ch ch-sw" data-h="sw"></i><i class="ch ch-se" data-h="se"></i>
+    </div>
+  </div>
+  <div class="erow">
+    <button type="button" id="crop-free" class="primary">自由</button>
+    <button type="button" id="crop-sq" class="ghost">正方形</button>
+    <button type="button" id="crop-clear" class="ghost" hidden>切り取りをやめる</button>
+  </div>
+  <div class="erow">
+    <button type="button" id="crop-cancel" class="ghost">キャンセル</button>
+    <button type="button" id="crop-ok" class="primary">決定</button>
+  </div>
+</div>
 
 <div id="wb" class="wbbox" hidden role="dialog" aria-modal="true" aria-labelledby="wb-title">
   <p class="etitle" id="wb-title">背景を白くしています…</p>

@@ -11,7 +11,7 @@ const GAP = 14;               // まとめ写真のすき間
 const RADIUS = 14;            // まとめ写真の角の丸み
 
 const state = {
-  items: [],                  // { name, src: Blob, thumb: url, w, h, params, crop: {cx, cy, z} }
+  items: [],                  // { name, src: Blob, thumb: url, w, h, params, crop: {cx, cy, z}, fcrop?: {x, y, w, h} }
   order: [],                  // 並び順（items の番号）
   outputs: [],                // { blob, url, name, count, key }
   selected: null,             // 並びの中で選んでいる位置
@@ -270,7 +270,7 @@ async function renderPanel(item, w, h) {
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  const { sx, sy, sw, sh } = cropRect(bmp.width, bmp.height, w, h, item.crop);
+  const { sx, sy, sw, sh } = srcRect(bmp.width, bmp.height, w, h, item);
   ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, w, h);
   try { bmp.close(); } catch (_) {}
   const img = ctx.getImageData(0, 0, w, h);
@@ -290,6 +290,25 @@ function cropRect(bw, bh, w, h, crop) {
   return { sx, sy, sw, sh, scale };
 }
 
+// 自由な切り取り（fcrop）があればそれを、無ければアップ（crop）を使う
+function srcRect(bw, bh, w, h, item) {
+  const f = item.fcrop;
+  if (!f) return cropRect(bw, bh, w, h, item.crop);
+  // 切り取った範囲を、枠いっぱいに（真ん中で）はめる。範囲の外には出ない
+  const fx = f.x * bw, fy = f.y * bh, fw = f.w * bw, fh = f.h * bh;
+  const scale = Math.max(w / fw, h / fh);
+  const sw = w / scale, sh = h / scale;
+  return { sx: fx + (fw - sw) / 2, sy: fy + (fh - sh) / 2, sw, sh, scale };
+}
+
+// 1枚だけで見せる写真の出力サイズ。切り取りがあれば、その縦横比で長い辺が SIZE
+function singleSize(item) {
+  const f = item.fcrop;
+  if (!f) return [SIZE, SIZE];
+  const a = (f.w * item.w) / (f.h * item.h);
+  return a >= 1 ? [SIZE, Math.max(1, Math.round(SIZE / a))] : [Math.max(1, Math.round(SIZE * a)), SIZE];
+}
+
 function roundRectPath(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -305,7 +324,10 @@ async function composeGroup(group) {
   out.width = out.height = SIZE;
   const ctx = out.getContext('2d');
   if (group.length === 1) {
-    ctx.drawImage(await renderPanel(state.items[state.order[group[0]]], SIZE, SIZE), 0, 0);
+    const it = state.items[state.order[group[0]]];
+    const [ow, oh] = singleSize(it);
+    out.width = ow; out.height = oh;
+    ctx.drawImage(await renderPanel(it, ow, oh), 0, 0);
   } else {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, SIZE, SIZE);
@@ -371,8 +393,9 @@ function changeSize(gi, delta) {
 function groupKey(g) {
   const look = `${state.mode}|${state.bright}|${state.pink}|${currentSat()}|${currentDelta().join(',')}`;
   return look + '|' + g.map((pos) => {
-    const id = state.order[pos], c = state.items[id].crop;
-    return `${id}r${state.items[id].rot || 0}w${state.items[id].wb ? 1 : 0}:${c.cx.toFixed(3)},${c.cy.toFixed(3)},${c.z.toFixed(2)}`;
+    const id = state.order[pos], c = state.items[id].crop, f = state.items[id].fcrop;
+    const fk = f ? `f${f.x.toFixed(4)},${f.y.toFixed(4)},${f.w.toFixed(4)},${f.h.toFixed(4)}` : '';
+    return `${id}r${state.items[id].rot || 0}w${state.items[id].wb ? 1 : 0}${fk}:${c.cx.toFixed(3)},${c.cy.toFixed(3)},${c.z.toFixed(2)}`;
   }).join(';');
 }
 
@@ -478,6 +501,7 @@ async function loadFiles(fileList) {
   state.singles = null;
   state.sizes = null;
   els.empty.hidden = true; els.work.hidden = false;
+  wbHot();
   await readInto(files.slice(0, MAX_PHOTOS));
   await processAll();
   if (files.length > MAX_PHOTOS) setStatus(`多すぎるので、最初の${MAX_PHOTOS}枚だけ使いました`);
@@ -540,6 +564,7 @@ async function rotatePos(pos) {
   URL.revokeObjectURL(it.thumb);
   if (it.orig) { URL.revokeObjectURL(it.orig.thumb); delete it.orig; }   // 回した後は、白抜きを戻せない（向きが合わなくなるため）
   Object.assign(it, { src, thumb, w: c.width, h: c.height, rot: ((it.rot || 0) + 1) % 4, crop: { cx: 0.5, cy: 0.5, z: 1 } });
+  delete it.fcrop;                       // 回すと切り取りの位置が合わなくなるので解除
   setStatus('右に回しました');
   scheduleReprocess();
 }
@@ -630,6 +655,14 @@ function wbClose() {
   wb.urls.forEach((u) => URL.revokeObjectURL(u)); wb.urls = [];
 }
 function wbFail(msg) { $('#wb-title').textContent = '白くできませんでした'; $('#wb-msg').textContent = msg; $('#wb-ok').hidden = true; $('#wb-cancel').textContent = '閉じる'; }
+// 「今アプリを使っている」と Mac に知らせる（2026-12-07）。Mac はこの合図から15分、3秒おきに白抜きの依頼を見に来る。
+// 写真を入れた時・選んだ時に送る（2分に1回まで）。合言葉が無い時は送らない
+let wbHotAt = 0;
+function wbHot() {
+  if (!wbKey() || Date.now() - wbHotAt < 2 * 60 * 1000) return;
+  wbHotAt = Date.now();
+  wbApi('POST', { action: 'wbhot' }).catch(() => { wbHotAt = 0; });
+}
 async function wbStart() {
   const ids = wbTargets();
   if (!ids.length || state.busy) return;
@@ -638,11 +671,17 @@ async function wbStart() {
   $('#wb-cancel').textContent = 'やめる';
   wbShow(`${ids.length}枚を Mac へ送っています…`, '');
   try {
-    for (let k = 0; k < ids.length; k++) {
-      if (wb.stop) return;
-      $('#wb-msg').textContent = `${k + 1} / ${ids.length}枚`;
-      await wbApi('POST', { action: 'wbphoto', wid: wb.wid, n: k + 1, data: await blobToB64(await wbShrink(state.items[ids[k]].src)) });
-    }
+    // 3枚ずつ同時に送る（2026-12-07。1枚ずつだと遅い）
+    let sent = 0, next = 0;
+    const worker = async () => {
+      while (next < ids.length && !wb.stop) {
+        const k = next++;
+        await wbApi('POST', { action: 'wbphoto', wid: wb.wid, n: k + 1, data: await blobToB64(await wbShrink(state.items[ids[k]].src)) });
+        $('#wb-msg').textContent = `${++sent} / ${ids.length}枚`;
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    if (wb.stop) return;
     await wbApi('POST', { action: 'wbsubmit', wid: wb.wid, count: ids.length });
   } catch (e) { wbFail('送れませんでした（' + e.message + '）。電波のよい所でもう一度押してください'); return; }
   wbPoll(Date.now(), wb.wid);
@@ -653,24 +692,30 @@ async function wbPoll(t0, wid) {
   try { j = (await wbApi('GET', null, '?wb=' + wid)).job; } catch (e) {}
   if (wb.stop || wid !== wb.wid) return;
   if (j) {
-    if (j.status === 'waiting') { $('#wb-title').textContent = 'Mac が受け取るのを待っています…'; $('#wb-msg').textContent = 'ふつうは30秒ほど。Mac が別の仕事（値下げ・出品）をしている時は、数分かかります。この画面のまま待ってください'; }
+    if (j.status === 'waiting') { $('#wb-title').textContent = 'Mac が受け取るのを待っています…'; $('#wb-msg').textContent = 'ふつうは数秒。Mac が眠っている時や、写真を入れてすぐの時は、1分ほどかかることがあります。この画面のまま待ってください'; }
     else if (j.status === 'running') { $('#wb-title').textContent = 'Mac が背景を白くしています…'; $('#wb-msg').textContent = `${j.done || 0} / ${j.count}枚`; }
     else if (j.status === 'done') { wbFetch(j); return; }
     else { wbFail(j.note || 'もう一度押してください'); return; }
   }
   if (Date.now() - t0 > 15 * 60 * 1000) { wbFail('15分たっても Mac が受け取りませんでした（Mac が眠っているかもしれません）。あとでもう一度押してください'); wbApi('POST', { action: 'wbpurge', wid }).catch(() => {}); return; }
-  setTimeout(() => wbPoll(t0, wid), 3000);
+  setTimeout(() => wbPoll(t0, wid), 1500);
 }
 async function wbFetch(j) {
   $('#wb-title').textContent = '仕上がりを受け取っています…'; $('#wb-msg').textContent = '';
   const none = new Set(j.none || []);
-  for (let k = 0; k < wb.ids.length; k++) {
-    if (wb.stop) return;
-    let blob = null;
-    if (!none.has(k + 1)) { try { blob = b64ToBlob((await wbApi('GET', null, `?wbres=1&wid=${wb.wid}&n=${k + 1}`)).data); } catch (e) {} }
-    wb.results[k] = blob;
-    if (blob) wb.use.add(k);
-  }
+  // 3枚ずつ同時に受け取る
+  let next = 0;
+  const worker = async () => {
+    while (next < wb.ids.length && !wb.stop) {
+      const k = next++;
+      let blob = null;
+      if (!none.has(k + 1)) { try { blob = b64ToBlob((await wbApi('GET', null, `?wbres=1&wid=${wb.wid}&n=${k + 1}`)).data); } catch (e) {} }
+      wb.results[k] = blob;
+      if (blob) wb.use.add(k);
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  if (wb.stop) return;
   wbApi('POST', { action: 'wbpurge', wid: wb.wid }).catch(() => {});   // 受け取ったら、預けた写真は消す
   wbReview();
 }
@@ -762,6 +807,7 @@ function renderGrid() {
 }
 
 function togglePick(i) {
+  wbHot();
   if (state.picked.has(i)) state.picked.delete(i); else state.picked.add(i);
   renderGrid();
   render();
@@ -867,7 +913,7 @@ function renderArrange() {
     const it = state.items[state.order[pos]];
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'src' + (state.selected === pos ? ' sel' : '') + (it.crop.z > 1.001 ? ' zoomed' : '');
+    b.className = 'src' + (state.selected === pos ? ' sel' : '') + (it.fcrop ? ' zoomed' : it.crop.z > 1.001 ? ' zoomed' : '');
     b.setAttribute('aria-label', label);
     const img = document.createElement('img');
     img.src = it.thumb; img.alt = '';
@@ -882,9 +928,9 @@ function renderArrange() {
       w.className = 'wbbadge'; w.textContent = '白抜き';
       b.appendChild(w);
     }
-    if (it.crop.z > 1.001) {
+    if (it.fcrop || it.crop.z > 1.001) {
       const z = document.createElement('span');
-      z.className = 'zbadge'; z.textContent = 'アップ';
+      z.className = 'zbadge'; z.textContent = it.fcrop ? '切り取り' : 'アップ';
       b.appendChild(z);
     }
     b.addEventListener('click', () => onSourceTap(pos));
@@ -986,6 +1032,8 @@ function openEditor() {
   els.frame.style.height = editor.fh + 'px';
   els.editImg.src = URL.createObjectURL(it.src);
   els.zoom.value = editor.crop.z;
+  const tt = els.editor.querySelector('.etitle');
+  if (tt) tt.textContent = it.fcrop ? '切り取りは解除して、正方形のアップで合わせます（OKで確定）' : '指で動かして、見せたいところに合わせる';
   els.editor.hidden = false;
   drawEditor();
 }
@@ -1008,7 +1056,9 @@ function clampCrop() {
 
 function closeEditor(apply) {
   if (apply) {
-    state.items[editor.id].crop = { ...editor.crop };
+    const it = state.items[editor.id];
+    it.crop = { ...editor.crop };
+    delete it.fcrop;                     // アップで決めた時は、自由な切り取りは解除
     setStatus('アップを変えました');
   }
   URL.revokeObjectURL(els.editImg.src);
@@ -1057,6 +1107,135 @@ function initEditor() {
   $('#edit-cancel').addEventListener('click', () => closeEditor(false));
 }
 
+// ---------- 自由な切り取り ----------
+
+const cropper = { pos: null, id: null, r: null, square: false, W: 0, H: 0, drag: null, url: null };
+const CMIN = 0.1, CPAD = 18;   // 最小は各辺の10%。CPAD は枠の外に出す持ち手の余白(px)
+
+function openCropper() {
+  const box = $('#cropper');
+  if (!box || state.selected == null) return;
+  const it = state.items[state.order[state.selected]];
+  cropper.pos = state.selected; cropper.id = state.order[state.selected];
+  const maxW = Math.min(window.innerWidth - 32, 420) - CPAD * 2;
+  const maxH = Math.max(160, window.innerHeight - 300) - CPAD * 2;
+  const sc = Math.min(maxW / it.w, maxH / it.h);
+  cropper.W = Math.round(it.w * sc); cropper.H = Math.round(it.h * sc);
+  $('#cbox').style.width = cropper.W + 'px';
+  $('#cbox').style.height = cropper.H + 'px';
+  cropper.url = URL.createObjectURL(it.src);
+  $('#cimg').src = cropper.url;
+  if (it.fcrop) {
+    cropper.r = { ...it.fcrop };
+  } else {                               // 最初は真ん中の正方形（今の標準と同じ範囲）
+    const s = Math.min(cropper.W, cropper.H);
+    cropper.r = { x: (1 - s / cropper.W) / 2, y: (1 - s / cropper.H) / 2, w: s / cropper.W, h: s / cropper.H };
+  }
+  cropper.square = false;
+  const clr = $('#crop-clear'); if (clr) clr.hidden = !it.fcrop;
+  box.hidden = false;
+  drawCropper();
+}
+
+function drawCropper() {
+  const { r, W, H } = cropper;
+  const rc = $('#crect');
+  rc.style.left = (CPAD + r.x * W) + 'px'; rc.style.top = (CPAD + r.y * H) + 'px';
+  rc.style.width = (r.w * W) + 'px'; rc.style.height = (r.h * H) + 'px';
+  const l = r.x * 100, t = r.y * 100, rr = (r.x + r.w) * 100, b = (r.y + r.h) * 100;
+  // 外側を暗く（真ん中だけ穴をあける）
+  $('#cshade').style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${l}% ${t}%, ${l}% ${b}%, ${rr}% ${b}%, ${rr}% ${t}%, ${l}% ${t}%)`;
+  $('#crop-free').classList.toggle('primary', !cropper.square);
+  $('#crop-free').classList.toggle('ghost', cropper.square);
+  $('#crop-sq').classList.toggle('primary', cropper.square);
+  $('#crop-sq').classList.toggle('ghost', !cropper.square);
+}
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+// ドラッグ中の矩形を計算（start = ドラッグ開始時の矩形、dx dy は 0〜1 に直した移動量）
+function cropDrag(h, start, dx, dy) {
+  const { W, H } = cropper;
+  if (h === 'move') {
+    return { ...start, x: clamp(start.x + dx, 0, 1 - start.w), y: clamp(start.y + dy, 0, 1 - start.h) };
+  }
+  const hasW = h.includes('w'), hasE = h.includes('e'), hasN = h.includes('n'), hasS = h.includes('s');
+  if (!cropper.square) {
+    let l = start.x, r = start.x + start.w, t = start.y, b = start.y + start.h;
+    if (hasW) l = clamp(l + dx, 0, r - CMIN);
+    if (hasE) r = clamp(r + dx, l + CMIN, 1);
+    if (hasN) t = clamp(t + dy, 0, b - CMIN);
+    if (hasS) b = clamp(b + dy, t + CMIN, 1);
+    return { x: l, y: t, w: r - l, h: b - t };
+  }
+  // 正方形のまま：反対側の角（辺）を止めて、縦横同じ長さ(px)で大きさを変える
+  const sw0 = start.w * W, sh0 = start.h * H;
+  const cand = [];
+  if (hasE) cand.push(sw0 + dx * W); if (hasW) cand.push(sw0 - dx * W);
+  if (hasS) cand.push(sh0 + dy * H); if (hasN) cand.push(sh0 - dy * H);
+  const cx = start.x + start.w / 2, cy = start.y + start.h / 2;
+  const maxX = hasW ? (start.x + start.w) * W : hasE ? (1 - start.x) * W : 2 * Math.min(cx, 1 - cx) * W;
+  const maxY = hasN ? (start.y + start.h) * H : hasS ? (1 - start.y) * H : 2 * Math.min(cy, 1 - cy) * H;
+  const s = clamp(Math.max(...cand), CMIN * Math.max(W, H), Math.min(maxX, maxY));
+  const w = s / W, hh = s / H;
+  const x = hasW ? start.x + start.w - w : hasE ? start.x : cx - w / 2;
+  const y = hasN ? start.y + start.h - hh : hasS ? start.y : cy - hh / 2;
+  return { x, y, w, h: hh };
+}
+
+function cropperSquare() {
+  const { r, W, H } = cropper;
+  const s = Math.min(r.w * W, r.h * H);
+  const w = s / W, h = s / H;
+  cropper.r = { x: r.x + (r.w - w) / 2, y: r.y + (r.h - h) / 2, w, h };
+  cropper.square = true;
+  drawCropper();
+}
+
+function closeCropper(mode) {   // mode: 'ok' | 'clear' | 'cancel'
+  const it = state.items[cropper.id];
+  if (cropper.url) URL.revokeObjectURL(cropper.url);
+  cropper.url = null;
+  $('#cropper').hidden = true;
+  state.selected = null;
+  if (mode === 'cancel' || !it) { renderArrange(); return; }
+  if (mode === 'clear') {
+    delete it.fcrop;
+    setStatus('切り取りをやめました（正方形に戻しました）');
+  } else {
+    const r = cropper.r;
+    it.fcrop = { x: +r.x.toFixed(4), y: +r.y.toFixed(4), w: +r.w.toFixed(4), h: +r.h.toFixed(4) };
+    setStatus('切り取りを変えました');
+  }
+  scheduleReprocess();
+}
+
+function initCropper() {
+  const rc = $('#crect');
+  if (!rc || !$('#cbox') || !$('#cimg') || !$('#cshade') || !$('#crop-free') || !$('#crop-sq') || !$('#crop-ok') || !$('#crop-cancel')) return false;
+  rc.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const h = (e.target.dataset && e.target.dataset.h) || 'move';
+    rc.setPointerCapture(e.pointerId);
+    cropper.drag = { id: e.pointerId, h, sx: e.clientX, sy: e.clientY, start: { ...cropper.r } };
+  });
+  rc.addEventListener('pointermove', (e) => {
+    const d = cropper.drag;
+    if (!d || d.id !== e.pointerId) return;
+    cropper.r = cropDrag(d.h, d.start, (e.clientX - d.sx) / cropper.W, (e.clientY - d.sy) / cropper.H);
+    drawCropper();
+  });
+  const end = (e) => { if (cropper.drag && cropper.drag.id === e.pointerId) cropper.drag = null; };
+  rc.addEventListener('pointerup', end);
+  rc.addEventListener('pointercancel', end);
+  $('#crop-free').addEventListener('click', () => { cropper.square = false; drawCropper(); });
+  $('#crop-sq').addEventListener('click', cropperSquare);
+  if ($('#crop-clear')) $('#crop-clear').addEventListener('click', () => closeCropper('clear'));
+  $('#crop-cancel').addEventListener('click', () => closeCropper('cancel'));
+  $('#crop-ok').addEventListener('click', () => closeCropper('ok'));
+  return true;
+}
+
 let reTimer = null;
 function scheduleReprocess() {
   saveSettings();
@@ -1078,7 +1257,7 @@ function init() {
   });
   // 画面（index.html）だけ古いのが残っていると、新しい部品が無くて止まる（2026-12-07 iPhone で発生）。
   // その時は1回だけ読み直して新しい画面にする。読み直しても無ければ、白抜き無しで動かす。
-  if (!els.wbPick || !$('#act-unwb')) {
+  if (!els.wbPick || !$('#act-unwb') || !$('#act-crop')) {
     let tried = false;
     try { tried = sessionStorage.getItem('mp-reload') === '1'; sessionStorage.setItem('mp-reload', '1'); } catch (_) {}
     if (!tried) { location.reload(); return; }
@@ -1087,6 +1266,7 @@ function init() {
   }
   initEditor();
   $('#act-zoom').addEventListener('click', openEditor);
+  if ($('#act-crop') && initCropper()) $('#act-crop').addEventListener('click', openCropper);
   $('#act-rotate').addEventListener('click', () => { if (state.selected != null) rotatePos(state.selected); });
   $('#act-remove').addEventListener('click', () => { if (state.selected != null) removePos(state.selected); });
   $('#add-file').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
