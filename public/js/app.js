@@ -780,9 +780,11 @@ function render() {
   els.toDraft.textContent = pickN ? `📝 選んだ${Math.min(pickN, 10)}枚でメルカリの下書きに保存` : '📝 メルカリの下書きに保存';
   els.saveAll.textContent = !outN ? 'まとめて保存' : pickN ? `選んだ${pickN}枚を保存` : `${outN}枚まとめて保存`;
   els.clearPick.hidden = !pickN;
-  els.wbPick.hidden = !pickN;
-  els.wbPick.disabled = state.busy;
-  els.wbPick.textContent = `✨ ${pickN}枚を白抜き`;
+  if (els.wbPick) {
+    els.wbPick.hidden = !pickN;
+    els.wbPick.disabled = state.busy;
+    els.wbPick.textContent = `✨ ${pickN}枚を白抜き`;
+  }
   els.bright.value = state.bright;
   els.pink.value = state.pink;
   els.brightVal.textContent = state.bright;
@@ -934,7 +936,7 @@ function renderArrange() {
   els.actions.hidden = state.selected == null;
   document.body.classList.toggle('has-actions', state.selected != null);
   const selIt = state.selected != null ? state.items[state.order[state.selected]] : null;
-  $('#act-unwb').hidden = !(selIt && selIt.orig);
+  if ($('#act-unwb')) $('#act-unwb').hidden = !(selIt && selIt.orig);
 }
 
 function onSourceTap(pos) {
@@ -1074,6 +1076,15 @@ function init() {
     summary: $('#summary'), clearPick: $('#clear-pick'), arrange: $('#arrange'), actions: $('#actions'), wbPick: $('#wb-pick'), wb: $('#wb'),
     editor: $('#editor'), frame: $('#frame'), editImg: $('#edit-img'), zoom: $('#zoom'), zoomVal: $('#zoom-val'),
   });
+  // 画面（index.html）だけ古いのが残っていると、新しい部品が無くて止まる（2026-12-07 iPhone で発生）。
+  // その時は1回だけ読み直して新しい画面にする。読み直しても無ければ、白抜き無しで動かす。
+  if (!els.wbPick || !$('#act-unwb')) {
+    let tried = false;
+    try { tried = sessionStorage.getItem('mp-reload') === '1'; sessionStorage.setItem('mp-reload', '1'); } catch (_) {}
+    if (!tried) { location.reload(); return; }
+  } else {
+    try { sessionStorage.removeItem('mp-reload'); } catch (_) {}
+  }
   initEditor();
   $('#act-zoom').addEventListener('click', openEditor);
   $('#act-rotate').addEventListener('click', () => { if (state.selected != null) rotatePos(state.selected); });
@@ -1087,10 +1098,12 @@ function init() {
   els.saveAll.addEventListener('click', saveAll);
   els.toDraft.addEventListener('click', toDraft);
   els.clearPick.addEventListener('click', () => { state.picked.clear(); renderGrid(); render(); });
-  els.wbPick.addEventListener('click', wbStart);
-  $('#wb-ok').addEventListener('click', wbApply);
-  $('#wb-cancel').addEventListener('click', () => { const w = wb.wid; wb.stop = true; wbClose(); if (w) wbApi('POST', { action: 'wbpurge', wid: w }).catch(() => {}); });
-  $('#act-unwb').addEventListener('click', wbUndo);
+  if (els.wbPick && els.wb) {
+    els.wbPick.addEventListener('click', wbStart);
+    $('#wb-ok').addEventListener('click', wbApply);
+    $('#wb-cancel').addEventListener('click', () => { const w = wb.wid; wb.stop = true; wbClose(); if (w) wbApi('POST', { action: 'wbpurge', wid: w }).catch(() => {}); });
+  }
+  if ($('#act-unwb')) $('#act-unwb').addEventListener('click', wbUndo);
 
   els.bright.addEventListener('input', (e) => { state.bright = +e.target.value; scheduleReprocess(); });
   els.pink.addEventListener('input', (e) => { state.pink = +e.target.value; scheduleReprocess(); });
