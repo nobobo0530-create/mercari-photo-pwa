@@ -663,10 +663,22 @@ function wbHot() {
   wbHotAt = Date.now();
   wbApi('POST', { action: 'wbhot' }).catch(() => { wbHotAt = 0; });
 }
+// 合言葉が無い時（ホーム画面に追加し直した直後など）は、その場で貼り付けてもらう（2026-12-07。前は上に小さく出るだけで「反応ない」に見えた）
+async function wbAskKey() {
+  const k = (window.prompt('最初の1回だけ合言葉が要ります。\n「値下げ&出品」アプリの右上「🔑 合言葉をコピー」→ ここに貼り付けてください') || '').trim();
+  if (!k) { setStatus('合言葉が入っていないので、白抜きできません'); return false; }
+  try {
+    const r = await fetch('/api/shitagaki?wbq=1', { headers: { 'x-nesage-key': k }, cache: 'no-store' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error('ng');
+  } catch (e) { window.alert('合言葉が違うようです。もう一度コピーして、白抜きを押し直してください'); return false; }
+  try { localStorage.setItem('shitagakiKey', k); } catch (e) {}
+  return true;
+}
 async function wbStart() {
   const ids = wbTargets();
   if (!ids.length || state.busy) return;
-  if (!wbKey()) { setStatus('最初の1回だけ合言葉が要ります。「📝 メルカリの下書きに保存」の画面で合言葉を入れてから、もう一度押してください'); return; }
+  if (!wbKey() && !(await wbAskKey())) return;
   Object.assign(wb, { stop: false, ids, results: [], use: new Set(), wid: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) });
   $('#wb-cancel').textContent = 'やめる';
   wbShow(`${ids.length}枚を Mac へ送っています…`, '');
