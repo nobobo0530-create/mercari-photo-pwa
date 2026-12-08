@@ -801,7 +801,25 @@ function wbReview() {
     } else {
       r.className = 'wbafter'; r.disabled = true; r.textContent = '白くできませんでした（品物が見つからない写真）';
     }
-    row.append(a, r); list.appendChild(row);
+    row.append(a, r);
+    if (wb.results[k]) {
+      // 2026-12-08 ユーザー「この画面の段階で、指で、白抜きしない箇所を修正できるといいね」
+      const fb = document.createElement('button');
+      fb.type = 'button'; fb.className = 'ghost wbfixbtn'; fb.textContent = '✏️ 指で直す';
+      fb.addEventListener('click', () => fixOpenWith(wb.results[k], state.items[id].src, async (cv) => {
+        const blob = await new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.95));
+        if (!blob) return;
+        wb.results[k] = blob;
+        const u = URL.createObjectURL(blob); wb.urls.push(u);
+        const im = r.querySelector('img'); if (im) im.src = u;
+        wb.use.add(k);
+        r.classList.add('on'); const t = r.querySelector('.wbtag'); if (t) t.textContent = '✓ 使う（直した）';
+        r.setAttribute('aria-pressed', 'true');
+        wbOkLabel();
+      }));
+      row.appendChild(fb);
+    }
+    list.appendChild(row);
   });
   $('#wb-cancel').textContent = 'やめる（元のまま）';
   $('#wb-ok').hidden = false; wbOkLabel();
@@ -950,12 +968,26 @@ async function fixOpen() {
   if (state.selected == null) return;
   const it = state.items[state.order[state.selected]];
   if (!it || !it.orig) return;
+  await fixOpenWith(it.src, it.orig.src, async (cv) => {
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    const params = analyze(ctx.getImageData(0, 0, cv.width, cv.height).data);
+    const { src, thumb } = await encodePhoto(cv);
+    URL.revokeObjectURL(it.thumb);
+    Object.assign(it, { src, thumb, params });
+    setStatus('白抜きを直しました。全部やり直す時は「白抜きを戻す」');
+    state.selected = null;
+    scheduleReprocess();
+  });
+}
+
+// whiteBlob = 白くした写真、origBlob = 元の写真。OK でなぞった所があれば done(仕上がりの canvas) を呼ぶ
+async function fixOpenWith(whiteBlob, origBlob, done) {
   const el = fixBuild();
-  setStatus('白抜きを直す画面を開いています…');
-  const bw = await createImageBitmap(it.src), bo = await createImageBitmap(it.orig.src);
+  fix.done = done;
+  const bw = await createImageBitmap(whiteBlob), bo = await createImageBitmap(origBlob);
   const W = bw.width, H = bw.height;
   const mk = (b) => { const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').drawImage(b, 0, 0, W, H); return c; };
-  Object.assign(fix, { it, W, H, base: mk(bw), orig: mk(bo), strokes: [], cur: null, z: 1, tx: 0, ty: 0, mode: 'back' });
+  Object.assign(fix, { W, H, base: mk(bw), orig: mk(bo), strokes: [], cur: null, z: 1, tx: 0, ty: 0, mode: 'back' });
   try { bw.close(); bo.close(); } catch (_) {}
   fix.out = el.querySelector('#fx-cv');
   fix.out.width = W; fix.out.height = H;
@@ -968,7 +1000,6 @@ async function fixOpen() {
   const s = Math.min(maxW / W, maxH / H);
   wrap.style.width = Math.round(W * s) + 'px'; wrap.style.height = Math.round(H * s) + 'px';
   fixPlace(); fixUi();
-  setStatus('');
 }
 
 async function fixClose(ok) {
@@ -977,17 +1008,7 @@ async function fixClose(ok) {
   if (ok && fix.strokes.length) {
     fix.saving = true;
     const okb = el.querySelector('#fx-ok'); okb.disabled = true; okb.textContent = '保存中…';
-    try {
-    const it = fix.it;
-    const ctx = fix.out.getContext('2d', { willReadFrequently: true });
-    const params = analyze(ctx.getImageData(0, 0, fix.W, fix.H).data);
-    const { src, thumb } = await encodePhoto(fix.out);
-    URL.revokeObjectURL(it.thumb);
-    Object.assign(it, { src, thumb, params });
-    setStatus('白抜きを直しました。全部やり直す時は「白抜きを戻す」');
-    state.selected = null;
-    scheduleReprocess();
-    } finally { fix.saving = false; okb.disabled = false; okb.textContent = 'OK'; }
+    try { if (fix.done) await fix.done(fix.out); } catch (e) { console.error(e); } finally { fix.saving = false; okb.disabled = false; okb.textContent = 'OK'; }
   }
   el.hidden = true;
   document.body.classList.remove('noscroll');

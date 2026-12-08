@@ -211,3 +211,5 @@ body.has-actions { padding-bottom: calc(240px + var(--safe-b)); }
 .fxsm { margin-left: auto; padding: 6px 12px; font-size: 13px; border-radius: 8px; }
 .fxsm:disabled { opacity: .35; }
 body.noscroll { overflow: hidden; }
+.fixbox { z-index: 60; }
+.wbfixbtn { grid-column: 2; padding: 8px; font-size: 14px; font-weight: 700; border-radius: 10px; }
