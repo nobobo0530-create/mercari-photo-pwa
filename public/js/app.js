@@ -18,6 +18,7 @@ const state = {
   picked: new Set(),          // 保存用に選んだ仕上がり写真の番号
   singles: null,              // 1枚で見せる写真の数（null = おまかせ）
   sizes: null,                // 自分で決めた分割数の並び（null = おまかせ）
+  rats: {},                   // まとめ写真ごとの区切りの位置（何枚目 → { v: 上の段の高さ%, h: 左の列の幅% }。無ければ均等）
   dirs: {},                   // まとめ写真ごとの分け方（何枚目 → 'h' = 横の線で上下に分ける〔既定〕／'v' = 縦の線で左右に分ける）
   bright: 50,
   pink: 50,                   // 色味の強さ 0-100
@@ -123,26 +124,31 @@ function columnsFor(n) {
 
 // dir 'h'（既定。2026-12-08 ユーザー「基本は横に線が入る分割に」）= 横の段に分けて、段の中を左右に分ける。上の段を少なく（大きく見せる）
 // dir 'v' = 縦の列に分けて、列の中を上下に分ける（前からの形）
-function panelRects(n, dir) {
+// 1つの向きを k 個に分ける。p = 最初の1つの割合（%）、残りは均等。p が無ければぜんぶ均等。[始まり, 長さ] の並び
+// （2026-12-08 ユーザー「分割の幅も、上下左右、変えられるようにしてほしい」）
+function splitAxis(k, p) {
+  const avail = SIZE - GAP * (k + 1);
+  const sh = (k === 1 || p == null) ? Array(k).fill(1 / k)
+    : [p / 100, ...Array(k - 1).fill((1 - p / 100) / (k - 1))];
+  let at = GAP;
+  return sh.map((f) => { const seg = [at, avail * f]; at += avail * f + GAP; return seg; });
+}
+
+function panelRects(n, dir, rat) {
   const per = columnsFor(n);
+  const rv = rat && rat.v != null ? rat.v : null, rh0 = rat && rat.h != null ? rat.h : null;
   if (dir !== 'v') {
-    const rows = per.length;
-    const rh = (SIZE - GAP * (rows + 1)) / rows;
     const out = [];
+    const ys = splitAxis(per.length, rv);
     per.forEach((cols, ri) => {
-      const cw = (SIZE - GAP * (cols + 1)) / cols;
-      for (let ci = 0; ci < cols; ci++) out.push({ x: GAP + ci * (cw + GAP), y: GAP + ri * (rh + GAP), w: cw, h: rh });
+      splitAxis(cols, rh0).forEach(([x, w]) => out.push({ x, y: ys[ri][0], w, h: ys[ri][1] }));
     });
     return out;   // 読む順（上の段の左から）
   }
-  const cols = per.length;
-  const cw = (SIZE - GAP * (cols + 1)) / cols;
   const rects = [];
+  const xs = splitAxis(per.length, rh0);
   per.forEach((rows, ci) => {
-    const rh = (SIZE - GAP * (rows + 1)) / rows;
-    for (let ri = 0; ri < rows; ri++) {
-      rects.push({ x: GAP + ci * (cw + GAP), y: GAP + ri * (rh + GAP), w: cw, h: rh });
-    }
+    splitAxis(rows, rv).forEach(([y, h]) => rects.push({ x: xs[ci][0], y, w: xs[ci][1], h }));
   });
   // 読む順番（左上 → 右上 → 左下 → 右下）に並べる
   rects.sort((a, b) => (Math.abs(a.y - b.y) > 1 ? a.y - b.y : a.x - b.x));
@@ -333,6 +339,25 @@ function roundRectPath(ctx, x, y, w, h, r) {
 }
 
 function groupDir(gi) { return (state.dirs && state.dirs[gi] === 'v') ? 'v' : 'h'; }
+function groupRat(gi) { return (state.rats && state.rats[gi]) || {}; }
+// その分け方で、上下の線・左右の線があるか
+function axesFor(n, dir) {
+  const per = columnsFor(n), many = per.some((c) => c >= 2);
+  return dir === 'v' ? { h: per.length >= 2, v: many } : { v: per.length >= 2, h: many };
+}
+function defaultShare(n, dir, ax) {
+  const per = columnsFor(n);
+  const k = (dir === 'v') === (ax === 'h') ? per.length : Math.max(...per);
+  return Math.round(100 / k);
+}
+function setRat(gi, ax, val) {
+  if (!state.rats) state.rats = {};
+  const r = { ...groupRat(gi) };
+  if (val == null) delete r[ax]; else r[ax] = val;
+  state.rats[gi] = r;
+  state.selected = null;
+  scheduleReprocess();
+}
 
 // まとめ写真の分け方（上下／左右）を変える
 function setDir(gi, d) {
@@ -355,7 +380,7 @@ async function composeGroup(group, gi) {
   } else {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, SIZE, SIZE);
-    const rects = panelRects(group.length, groupDir(gi));
+    const rects = panelRects(group.length, groupDir(gi), groupRat(gi));
     for (let i = 0; i < group.length; i++) {
       const r = rects[i];
       const x = Math.round(r.x), y = Math.round(r.y);
@@ -415,7 +440,8 @@ function changeSize(gi, delta) {
 }
 
 function groupKey(g, gi) {
-  const look = `${g.length > 1 ? groupDir(gi) : ''}|${state.mode}|${state.bright}|${state.pink}|${currentSat()}|${currentDelta().join(',')}`;
+  const rt = groupRat(gi);
+  const look = `${g.length > 1 ? groupDir(gi) + (rt.v ?? '') + ',' + (rt.h ?? '') : ''}|${state.mode}|${state.bright}|${state.pink}|${currentSat()}|${currentDelta().join(',')}`;
   return look + '|' + g.map((pos) => {
     const id = state.order[pos], c = state.items[id].crop, f = state.items[id].fcrop;
     const fk = f ? `f${f.x.toFixed(4)},${f.y.toFixed(4)},${f.w.toFixed(4)},${f.h.toFixed(4)}` : '';
@@ -1011,7 +1037,9 @@ function renderArrange() {
     }
     const row = document.createElement('div');
     row.className = 'arow';
-    sec.append(h, row);
+    sec.append(h);
+    if (multi) sec.appendChild(ratioBox(gi, groups[gi].length));
+    sec.append(row);
     box.appendChild(sec);
     return row;
   };
@@ -1030,6 +1058,52 @@ function renderArrange() {
   document.body.classList.toggle('has-actions', state.selected != null);
   const selIt = state.selected != null ? state.items[state.order[state.selected]] : null;
   if ($('#act-unwb')) $('#act-unwb').hidden = !(selIt && selIt.orig);
+}
+
+// まとめ写真の区切りの位置を動かす（上下の線・左右の線）。動かしている間は小さな図だけ変え、指を離したら作り直す
+function ratioBox(gi, n) {
+  const dir = groupDir(gi), ax = axesFor(n, dir), rat = groupRat(gi);
+  const wrap = document.createElement('div');
+  wrap.className = 'ratbox';
+  const fig = document.createElement('div');
+  fig.className = 'ratfig';
+  const cur = { ...rat };
+  const draw = () => {
+    fig.innerHTML = '';
+    panelRects(n, dir, cur).forEach((r, i) => {
+      const c = document.createElement('i');
+      c.style.cssText = `left:${r.x / SIZE * 100}%;top:${r.y / SIZE * 100}%;width:${r.w / SIZE * 100}%;height:${r.h / SIZE * 100}%`;
+      c.textContent = i + 1;
+      fig.appendChild(c);
+    });
+  };
+  draw();
+  const sliders = document.createElement('div');
+  sliders.className = 'ratsl';
+  [['v', '上下の幅', '上'], ['h', '左右の幅', '左']].forEach(([k, name, side]) => {
+    if (!ax[k]) return;
+    const lab = document.createElement('label');
+    const t = document.createElement('span');
+    const def = defaultShare(n, dir, k);
+    const show = (v) => { t.textContent = `${name}　${side} ${v}%`; };
+    const inp = document.createElement('input');
+    inp.type = 'range'; inp.min = 20; inp.max = 80; inp.step = 1;
+    inp.value = rat[k] != null ? rat[k] : def;
+    inp.setAttribute('aria-label', `${gi + 1}枚目の${name}`);
+    show(inp.value);
+    inp.addEventListener('input', () => { cur[k] = +inp.value; show(inp.value); draw(); });
+    inp.addEventListener('change', () => setRat(gi, k, +inp.value === def ? null : +inp.value));
+    lab.append(t, inp);
+    sliders.appendChild(lab);
+  });
+  if (rat.v != null || rat.h != null) {
+    const rs = document.createElement('button');
+    rs.type = 'button'; rs.className = 'ghost ratreset'; rs.textContent = '均等に戻す';
+    rs.addEventListener('click', () => { state.rats[gi] = {}; state.selected = null; scheduleReprocess(); });
+    sliders.appendChild(rs);
+  }
+  wrap.append(fig, sliders);
+  return wrap;
 }
 
 function onSourceTap(pos) {
@@ -1058,7 +1132,7 @@ function frameAspectFor(pos) {
     const k = g.indexOf(pos);
     if (k >= 0) {
       if (g.length === 1) return 1;
-      const r = panelRects(g.length, groupDir(gi))[k];
+      const r = panelRects(g.length, groupDir(gi), groupRat(gi))[k];
       return r.w / r.h;
     }
   }

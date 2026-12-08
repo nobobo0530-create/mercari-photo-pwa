@@ -149,6 +149,13 @@ button.thumb { border: 0; cursor: pointer; }
 .dirseg button { height: 28px; padding: 0 10px; font-size: 13px; font-weight: 700; border: 0; border-radius: 0; }
 .dirseg button.on { background: var(--accent); color: var(--accent-fg); }
 .dirseg button.ghost { background: transparent; color: var(--fg); }
+.ratbox { display: flex; gap: 10px; align-items: center; margin: 2px 0 8px; }
+.ratfig { position: relative; flex: none; width: 64px; height: 64px; background: var(--line); border-radius: 6px; }
+.ratfig i { position: absolute; display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 10px; font-weight: 700; color: var(--accent-fg); background: var(--accent); border-radius: 2px; }
+.ratsl { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ratsl label { display: flex; flex-direction: column; font-size: 12px; font-weight: 700; }
+.ratsl input[type=range] { width: 100%; accent-color: var(--accent); margin: 2px 0; }
+.ratreset { align-self: flex-start; padding: 4px 10px; font-size: 12px; border-radius: 8px; }
 .split b { min-width: 3.5em; text-align: center; color: var(--accent); font-variant-numeric: tabular-nums; }
 .summary.over { color: #c2410c; }
 body.has-actions { padding-bottom: calc(240px + var(--safe-b)); }
