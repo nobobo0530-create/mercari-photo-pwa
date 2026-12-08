@@ -837,6 +837,163 @@ function wbUndo() {
   scheduleReprocess();
 }
 
+// ---------- 白抜きを直す（指でなぞって、白くなりすぎた所を元の写真に戻す／白く残った所を白くする） ----------
+// 2026-12-08 ユーザー「白抜き後に、首元内側が白くなってしまってるから、白抜きの範囲指定できるようにして」。
+// 画面の部品はここで作る（iPhone に古い index.html が残っても止まらないように）。写真は外へ送らない。
+const fix = { el: null, it: null, W: 0, H: 0, base: null, orig: null, out: null, strokes: [], cur: null, mode: 'back', size: 28, z: 1, tx: 0, ty: 0 };
+
+function fixBuild() {
+  if (fix.el) return fix.el;
+  const el = document.createElement('div');
+  el.className = 'editor fixbox'; el.hidden = true;
+  el.innerHTML = `
+    <p class="etitle" id="fx-title">白くなりすぎた所を、指でなぞって戻す</p>
+    <div class="fxwrap" id="fx-wrap"><div class="fxin" id="fx-in"><canvas id="fx-cv"></canvas></div></div>
+    <div class="fxseg" id="fx-mode">
+      <button type="button" data-m="back">🖌 元に戻す</button>
+      <button type="button" data-m="white">⬜ 白くする</button>
+      <button type="button" data-m="pan">✋ 動かす</button>
+    </div>
+    <div class="fxrow">
+      <span class="fxlb">筆の太さ</span><input id="fx-size" type="range" min="8" max="80" step="1"><i class="fxdot" id="fx-dot"></i>
+    </div>
+    <div class="fxrow">
+      <span class="fxlb">拡大</span>
+      <span class="fxseg fxz" id="fx-zoom"><button type="button" data-z="1">1倍</button><button type="button" data-z="2">2倍</button><button type="button" data-z="3">3倍</button></span>
+      <button type="button" class="ghost fxsm" id="fx-undo">1つ戻す</button>
+    </div>
+    <div class="erow">
+      <button type="button" class="ghost" id="fx-cancel">やめる</button>
+      <button type="button" class="primary" id="fx-ok">OK</button>
+    </div>`;
+  document.body.appendChild(el);
+  fix.el = el;
+  const q = (id) => el.querySelector('#' + id);
+  q('fx-mode').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { fix.mode = b.dataset.m; fixUi(); } });
+  q('fx-zoom').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) fixZoom(+b.dataset.z); });
+  q('fx-size').addEventListener('input', (e) => { fix.size = +e.target.value; fixUi(); });
+  q('fx-undo').addEventListener('click', () => { fix.strokes.pop(); fixRedraw(); fixUi(); });
+  q('fx-cancel').addEventListener('click', () => fixClose(false));
+  q('fx-ok').addEventListener('click', () => fixClose(true));
+  const wrap = q('fx-wrap');
+  let pan = null;
+  const toImg = (e) => { const r = fix.out.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * fix.W, (e.clientY - r.top) / r.height * fix.H, fix.W / r.width]; };
+  wrap.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    try { wrap.setPointerCapture(e.pointerId); } catch (_) {}
+    if (fix.mode === 'pan') { pan = { x: e.clientX, y: e.clientY, tx: fix.tx, ty: fix.ty }; return; }
+    const [x, y, k] = toImg(e);
+    fix.cur = { m: fix.mode, r: fix.size / 2 * k, pts: [[x, y]] };
+    fix.strokes.push(fix.cur);
+    fixSeg(fix.cur, 0);
+  });
+  wrap.addEventListener('pointermove', (e) => {
+    if (pan) { fix.tx = pan.tx + (e.clientX - pan.x); fix.ty = pan.ty + (e.clientY - pan.y); fixPlace(); return; }
+    if (!fix.cur) return;
+    e.preventDefault();
+    const [x, y] = toImg(e);
+    fix.cur.pts.push([x, y]);
+    fixSeg(fix.cur, fix.cur.pts.length - 1);
+  });
+  const end = () => { if (fix.cur) fixUi(); pan = null; fix.cur = null; };
+  wrap.addEventListener('pointerup', end);
+  wrap.addEventListener('pointercancel', end);
+  return el;
+}
+
+// なぞった線の1区間を描く（元に戻す＝元の写真の柄で塗る／白くする＝白で塗る）
+function fixSeg(st, i) {
+  const ctx = fix.out.getContext('2d');
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = st.r * 2;
+  const paint = st.m === 'back' ? ctx.createPattern(fix.orig, 'no-repeat') : '#ffffff';
+  ctx.strokeStyle = paint; ctx.fillStyle = paint;
+  const [x, y] = st.pts[i];
+  if (i === 0) { ctx.beginPath(); ctx.arc(x, y, st.r, 0, Math.PI * 2); ctx.fill(); }
+  else { const [px, py] = st.pts[i - 1]; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(x, y); ctx.stroke(); }
+  ctx.restore();
+}
+function fixRedraw() {
+  const ctx = fix.out.getContext('2d');
+  ctx.drawImage(fix.base, 0, 0);
+  fix.strokes.forEach((st) => st.pts.forEach((_, i) => fixSeg(st, i)));
+}
+function fixZoom(z) {
+  const wrap = fix.el.querySelector('#fx-wrap');
+  const cw = wrap.clientWidth / 2, ch = wrap.clientHeight / 2;
+  // 真ん中を保ったまま拡大
+  fix.tx = cw - (cw - fix.tx) * z / fix.z; fix.ty = ch - (ch - fix.ty) * z / fix.z;
+  fix.z = z;
+  if (z === 1) { fix.tx = 0; fix.ty = 0; }
+  fixPlace(); fixUi();
+}
+function fixPlace() {
+  const wrap = fix.el.querySelector('#fx-wrap'), inn = fix.el.querySelector('#fx-in');
+  const W = wrap.clientWidth, H = wrap.clientHeight;
+  const minX = W - W * fix.z, minY = H - H * fix.z;
+  fix.tx = Math.min(0, Math.max(minX, fix.tx)); fix.ty = Math.min(0, Math.max(minY, fix.ty));
+  inn.style.transform = `translate(${fix.tx}px, ${fix.ty}px) scale(${fix.z})`;
+}
+function fixUi() {
+  const el = fix.el;
+  el.querySelectorAll('#fx-mode button').forEach((b) => { b.className = b.dataset.m === fix.mode ? 'on' : 'ghost'; });
+  el.querySelectorAll('#fx-zoom button').forEach((b) => { b.className = +b.dataset.z === fix.z ? 'on' : 'ghost'; });
+  el.querySelector('#fx-size').value = fix.size;
+  const d = el.querySelector('#fx-dot'); d.style.width = d.style.height = fix.size + 'px';
+  el.querySelector('#fx-undo').disabled = !fix.strokes.length;
+  el.querySelector('#fx-title').textContent = fix.mode === 'pan' ? '指で動かして、直したい所を出す'
+    : fix.mode === 'white' ? '白く残った所を、指でなぞって白くする' : '白くなりすぎた所を、指でなぞって戻す';
+  el.querySelector('#fx-wrap').classList.toggle('pan', fix.mode === 'pan');
+}
+
+async function fixOpen() {
+  if (state.selected == null) return;
+  const it = state.items[state.order[state.selected]];
+  if (!it || !it.orig) return;
+  const el = fixBuild();
+  setStatus('白抜きを直す画面を開いています…');
+  const bw = await createImageBitmap(it.src), bo = await createImageBitmap(it.orig.src);
+  const W = bw.width, H = bw.height;
+  const mk = (b) => { const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').drawImage(b, 0, 0, W, H); return c; };
+  Object.assign(fix, { it, W, H, base: mk(bw), orig: mk(bo), strokes: [], cur: null, z: 1, tx: 0, ty: 0, mode: 'back' });
+  try { bw.close(); bo.close(); } catch (_) {}
+  fix.out = el.querySelector('#fx-cv');
+  fix.out.width = W; fix.out.height = H;
+  fixRedraw();
+  el.hidden = false;
+  document.body.classList.add('noscroll');
+  // 写真の縦横比に合わせて枠を決める（画面の幅いっぱい・高さは画面の6割まで）
+  const wrap = el.querySelector('#fx-wrap');
+  const maxW = Math.min(window.innerWidth - 32, 640), maxH = window.innerHeight * 0.58;
+  const s = Math.min(maxW / W, maxH / H);
+  wrap.style.width = Math.round(W * s) + 'px'; wrap.style.height = Math.round(H * s) + 'px';
+  fixPlace(); fixUi();
+  setStatus('');
+}
+
+async function fixClose(ok) {
+  const el = fix.el;
+  if (fix.saving) return;
+  if (ok && fix.strokes.length) {
+    fix.saving = true;
+    const okb = el.querySelector('#fx-ok'); okb.disabled = true; okb.textContent = '保存中…';
+    try {
+    const it = fix.it;
+    const ctx = fix.out.getContext('2d', { willReadFrequently: true });
+    const params = analyze(ctx.getImageData(0, 0, fix.W, fix.H).data);
+    const { src, thumb } = await encodePhoto(fix.out);
+    URL.revokeObjectURL(it.thumb);
+    Object.assign(it, { src, thumb, params });
+    setStatus('白抜きを直しました。全部やり直す時は「白抜きを戻す」');
+    state.selected = null;
+    scheduleReprocess();
+    } finally { fix.saving = false; okb.disabled = false; okb.textContent = 'OK'; }
+  }
+  el.hidden = true;
+  document.body.classList.remove('noscroll');
+  fix.base = fix.orig = null; fix.strokes = [];
+}
+
 // ---------- 画面 ----------
 
 function setStatus(t) { if (els.status) els.status.textContent = t; }
@@ -1058,6 +1215,7 @@ function renderArrange() {
   document.body.classList.toggle('has-actions', state.selected != null);
   const selIt = state.selected != null ? state.items[state.order[state.selected]] : null;
   if ($('#act-unwb')) $('#act-unwb').hidden = !(selIt && selIt.orig);
+  if ($('#act-wbfix')) $('#act-wbfix').hidden = !(selIt && selIt.orig);
 }
 
 // まとめ写真の区切りの位置を動かす（上下の線・左右の線）。動かしている間は小さな図だけ変え、指を離したら作り直す
@@ -1405,7 +1563,14 @@ function init() {
     $('#wb-ok').addEventListener('click', wbApply);
     $('#wb-cancel').addEventListener('click', () => { const w = wb.wid; wb.stop = true; wbClose(); if (w) wbApi('POST', { action: 'wbpurge', wid: w }).catch(() => {}); });
   }
-  if ($('#act-unwb')) $('#act-unwb').addEventListener('click', wbUndo);
+  if ($('#act-unwb')) {
+    $('#act-unwb').addEventListener('click', wbUndo);
+    // 「白抜きを直す」ボタン（index.html を変えずにここで足す）
+    const fb = document.createElement('button');
+    fb.type = 'button'; fb.id = 'act-wbfix'; fb.className = 'ghost'; fb.hidden = true; fb.textContent = '白抜きを直す';
+    fb.addEventListener('click', fixOpen);
+    $('#act-unwb').after(fb);
+  }
 
   els.bright.addEventListener('input', (e) => { state.bright = +e.target.value; scheduleReprocess(); });
   els.pink.addEventListener('input', (e) => { state.pink = +e.target.value; scheduleReprocess(); });
