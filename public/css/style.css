@@ -145,6 +145,10 @@ button.thumb { border: 0; cursor: pointer; }
 .split { display: flex; align-items: center; gap: 6px; font-weight: 400; }
 .split button { width: 32px; height: 28px; padding: 0; font-size: 16px; border-radius: 8px; }
 .split button:disabled { opacity: .35; }
+.dirseg { display: flex; margin-left: auto; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.dirseg button { height: 28px; padding: 0 10px; font-size: 13px; font-weight: 700; border: 0; border-radius: 0; }
+.dirseg button.on { background: var(--accent); color: var(--accent-fg); }
+.dirseg button.ghost { background: transparent; color: var(--fg); }
 .split b { min-width: 3.5em; text-align: center; color: var(--accent); font-variant-numeric: tabular-nums; }
 .summary.over { color: #c2410c; }
 body.has-actions { padding-bottom: calc(240px + var(--safe-b)); }

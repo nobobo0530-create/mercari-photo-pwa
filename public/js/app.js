@@ -18,6 +18,7 @@ const state = {
   picked: new Set(),          // 保存用に選んだ仕上がり写真の番号
   singles: null,              // 1枚で見せる写真の数（null = おまかせ）
   sizes: null,                // 自分で決めた分割数の並び（null = おまかせ）
+  dirs: {},                   // まとめ写真ごとの分け方（何枚目 → 'h' = 横の線で上下に分ける〔既定〕／'v' = 縦の線で左右に分ける）
   bright: 50,
   pink: 50,                   // 色味の強さ 0-100
   sat: null,                  // 鮮やかさ 0-100（50 = そのまま、null = おまかせ：黒い商品は控えめ）
@@ -120,8 +121,20 @@ function columnsFor(n) {
   return per;
 }
 
-function panelRects(n) {
+// dir 'h'（既定。2026-12-08 ユーザー「基本は横に線が入る分割に」）= 横の段に分けて、段の中を左右に分ける。上の段を少なく（大きく見せる）
+// dir 'v' = 縦の列に分けて、列の中を上下に分ける（前からの形）
+function panelRects(n, dir) {
   const per = columnsFor(n);
+  if (dir !== 'v') {
+    const rows = per.length;
+    const rh = (SIZE - GAP * (rows + 1)) / rows;
+    const out = [];
+    per.forEach((cols, ri) => {
+      const cw = (SIZE - GAP * (cols + 1)) / cols;
+      for (let ci = 0; ci < cols; ci++) out.push({ x: GAP + ci * (cw + GAP), y: GAP + ri * (rh + GAP), w: cw, h: rh });
+    });
+    return out;   // 読む順（上の段の左から）
+  }
   const cols = per.length;
   const cw = (SIZE - GAP * (cols + 1)) / cols;
   const rects = [];
@@ -319,7 +332,18 @@ function roundRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-async function composeGroup(group) {
+function groupDir(gi) { return (state.dirs && state.dirs[gi] === 'v') ? 'v' : 'h'; }
+
+// まとめ写真の分け方（上下／左右）を変える
+function setDir(gi, d) {
+  if (!state.dirs) state.dirs = {};
+  if (groupDir(gi) === d) return;
+  state.dirs[gi] = d;
+  state.selected = null;
+  scheduleReprocess();
+}
+
+async function composeGroup(group, gi) {
   const out = document.createElement('canvas');
   out.width = out.height = SIZE;
   const ctx = out.getContext('2d');
@@ -331,7 +355,7 @@ async function composeGroup(group) {
   } else {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, SIZE, SIZE);
-    const rects = panelRects(group.length);
+    const rects = panelRects(group.length, groupDir(gi));
     for (let i = 0; i < group.length; i++) {
       const r = rects[i];
       const x = Math.round(r.x), y = Math.round(r.y);
@@ -390,8 +414,8 @@ function changeSize(gi, delta) {
   scheduleReprocess();
 }
 
-function groupKey(g) {
-  const look = `${state.mode}|${state.bright}|${state.pink}|${currentSat()}|${currentDelta().join(',')}`;
+function groupKey(g, gi) {
+  const look = `${g.length > 1 ? groupDir(gi) : ''}|${state.mode}|${state.bright}|${state.pink}|${currentSat()}|${currentDelta().join(',')}`;
   return look + '|' + g.map((pos) => {
     const id = state.order[pos], c = state.items[id].crop, f = state.items[id].fcrop;
     const fk = f ? `f${f.x.toFixed(4)},${f.y.toFixed(4)},${f.w.toFixed(4)},${f.h.toFixed(4)}` : '';
@@ -410,7 +434,7 @@ async function processAll() {
   for (const o of state.outputs) if (o.blob) cache.set(o.key, o);
   const used = new Set();
   state.outputs = groups.map((g, i) => {
-    const key = groupKey(g);
+    const key = groupKey(g, i);
     const hit = cache.get(key);
     if (hit) used.add(hit);
     return { blob: hit ? hit.blob : null, url: hit ? hit.url : null, name: `mercari_${i + 1}.jpg`, count: g.length, key };
@@ -427,7 +451,7 @@ async function processAll() {
     setStatus(`仕上げ中… ${++done} / ${todo}`);
     await nextFrame();
     let blob = null;
-    try { blob = await composeGroup(groups[i]); } catch (e) { console.error(e); }
+    try { blob = await composeGroup(groups[i], i); } catch (e) { console.error(e); }
     if (run !== state.runId) return;            // 途中で設定が変わったらやり直し
     o.blob = blob;
     o.url = blob ? URL.createObjectURL(blob) : null;
@@ -972,7 +996,18 @@ function renderArrange() {
       plus.disabled = groups[gi].length >= 9 || gi === groups.length - 1;
       plus.addEventListener('click', () => changeSize(gi, 1));
       ctl.append(minus, val, plus);
-      h.appendChild(ctl);
+      // 上下に分ける（横の線）／左右に分ける（縦の線）
+      const seg = document.createElement('span');
+      seg.className = 'dirseg';
+      [['h', '上下'], ['v', '左右']].forEach(([d, lb]) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = lb;
+        b.className = groupDir(gi) === d ? 'on' : 'ghost';
+        b.setAttribute('aria-label', `${gi + 1}枚目を${lb}に分ける`);
+        b.addEventListener('click', () => setDir(gi, d));
+        seg.appendChild(b);
+      });
+      h.append(seg, ctl);
     }
     const row = document.createElement('div');
     row.className = 'arow';
@@ -1018,11 +1053,12 @@ const editor = { pos: null, id: null, crop: null, fw: 0, fh: 0, img: null, drag:
 
 function frameAspectFor(pos) {
   const groups = currentGroups();
-  for (const g of groups) {
+  for (let gi = 0; gi < groups.length; gi++) {
+    const g = groups[gi];
     const k = g.indexOf(pos);
     if (k >= 0) {
       if (g.length === 1) return 1;
-      const r = panelRects(g.length)[k];
+      const r = panelRects(g.length, groupDir(gi))[k];
       return r.w / r.h;
     }
   }
