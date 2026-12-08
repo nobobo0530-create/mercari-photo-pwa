@@ -1148,6 +1148,8 @@ function renderArrange() {
   const box = els.arrange;
   box.innerHTML = '';
   if (!state.order.length) { els.actions.hidden = true; document.body.classList.remove('has-actions'); return; }
+  const hint = els.actions && els.actions.querySelector(':scope > span');
+  if (hint) hint.textContent = '移したい場所の写真をタップ'; // 古い index.html が残っていても文言をそろえる
   const groups = currentGroups();
   const srcButton = (pos, label, num) => {
     const it = state.items[state.order[pos]];
@@ -1291,10 +1293,12 @@ function onSourceTap(pos) {
   } else if (state.selected === pos) {
     state.selected = null;
   } else {
+    // 選んだ写真を、タップした場所へ移す（ほかの写真は1つずつずれる。2026-12-08 ユーザー「10枚目を1枚目に持ってきて、ほかのが2枚目以降に」）
     const o = state.order;
-    [o[state.selected], o[pos]] = [o[pos], o[state.selected]];
+    const [moved] = o.splice(state.selected, 1);
+    o.splice(pos, 0, moved);
     state.selected = null;
-    setStatus('入れ替えました');
+    setStatus(`${pos + 1}枚目に移しました`);
     scheduleReprocess();
     return;
   }
