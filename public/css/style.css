@@ -157,6 +157,11 @@ button.thumb { border: 0; cursor: pointer; }
 .ratsl input[type=range] { width: 100%; accent-color: var(--accent); margin: 2px 0; }
 .ratreset { align-self: flex-start; padding: 4px 10px; font-size: 12px; border-radius: 8px; }
 .split b { min-width: 3.5em; text-align: center; color: var(--accent); font-variant-numeric: tabular-nums; }
+.splitsel { appearance: none; -webkit-appearance: none; border: 1px solid var(--line, #e5c7cc); background: transparent; color: var(--accent); font-weight: 700; font-size: 14px; border-radius: 8px; padding: 4px 8px; min-width: 4.2em; text-align: center; text-align-last: center; font-variant-numeric: tabular-nums; }
+.tilesplit { display: flex; justify-content: center; margin-top: 6px; }
+.tilesplit .split { gap: 4px; }
+.tilesplit .split button { width: 28px; height: 26px; }
+.tilesplit .splitsel { min-width: 0; padding: 3px 6px; font-size: 12px; }
 .summary.over { color: #c2410c; }
 body.has-actions { padding-bottom: calc(240px + var(--safe-b)); }
 .tname { white-space: nowrap; font-size: 10.5px; letter-spacing: -0.02em; }

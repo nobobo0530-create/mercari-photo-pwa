@@ -439,6 +439,60 @@ function changeSize(gi, delta) {
   scheduleReprocess();
 }
 
+// 分割数を数字で決める（2026-12-09 ユーザー「分割枚数も指定できるように」）
+// 増やす分はうしろの写真から順に取りこみ、減らした分はうしろの1枚ずつの写真になる
+function setSizeTo(gi, n) {
+  const s = [...currentSizes()];
+  if (gi >= s.length) return;
+  n = Math.max(1, Math.min(9, n));
+  while (s[gi] < n) {
+    if (gi + 1 >= s.length) { setStatus('うしろに写真が足りないので、そこまで増やせません。「写真を追加」で足せます'); break; }
+    s[gi]++; s[gi + 1]--;
+    if (s[gi + 1] === 0) s.splice(gi + 1, 1);
+  }
+  while (s[gi] > n) { s[gi]--; s.splice(gi + 1, 0, 1); }
+  state.sizes = s;
+  state.selected = null;
+  scheduleReprocess();
+}
+
+// うしろに何枚あるか（分割を増やせる上限を出すため）
+function sizeLimit(groups, gi) {
+  let rest = 0;
+  for (let k = gi + 1; k < groups.length; k++) rest += groups[k].length;
+  return Math.min(9, groups[gi].length + rest);
+}
+
+// 分割数を選ぶ部品（− 数字 ＋）。数字を押すと 1〜上限 から選べる
+function splitCtl(groups, gi) {
+  const g = groups[gi];
+  const lim = sizeLimit(groups, gi);
+  const ctl = document.createElement('span');
+  ctl.className = 'split';
+  const minus = document.createElement('button');
+  minus.type = 'button'; minus.className = 'ghost'; minus.textContent = '−';
+  minus.setAttribute('aria-label', `${gi + 1}枚目の分割を減らす`);
+  minus.disabled = g.length <= 1;
+  minus.addEventListener('click', () => changeSize(gi, -1));
+  const sel = document.createElement('select');
+  sel.className = 'splitsel';
+  sel.setAttribute('aria-label', `${gi + 1}枚目の分割数`);
+  for (let k = 1; k <= Math.max(lim, g.length); k++) {
+    const o = document.createElement('option');
+    o.value = String(k); o.textContent = k === 1 ? '1枚' : `${k}分割`;
+    if (k === g.length) o.selected = true;
+    sel.appendChild(o);
+  }
+  sel.addEventListener('change', () => setSizeTo(gi, Number(sel.value)));
+  const plus = document.createElement('button');
+  plus.type = 'button'; plus.className = 'ghost'; plus.textContent = '＋';
+  plus.setAttribute('aria-label', `${gi + 1}枚目の分割を増やす`);
+  plus.disabled = g.length >= lim;
+  plus.addEventListener('click', () => changeSize(gi, 1));
+  if (g.length > 1) ctl.append(minus, sel, plus); else ctl.append(sel, plus);   // 1枚の時は − を出さない（幅を取らない）
+  return ctl;
+}
+
 function lookKey() { return `${state.mode}|${state.bright}|${state.pink}|${currentSat()}|${currentDelta().join(',')}`; }
 
 // まとめ写真の中の1枚ぶんの「仕上がりの小さな写真」の目印（変わったら作り直す）
@@ -1240,6 +1294,13 @@ function renderArrange() {
       tile.className = 'atile' + (picked ? ' picked' : '');
       tile.appendChild(srcButton(g[0], `${gi + 1}枚目の写真`, gi + 1, out ? out.url : null, out && out.stale));
       tile.appendChild(pickBtn(gi));
+      // 1枚の写真も、うしろの写真を取りこんでまとめ写真にできる（2026-12-09）
+      if (sizeLimit(groups, gi) > 1) {
+        const bar = document.createElement('div');
+        bar.className = 'tilesplit';
+        bar.appendChild(splitCtl(groups, gi));
+        tile.appendChild(bar);
+      }
       box.appendChild(tile);
       return;
     }
@@ -1250,21 +1311,8 @@ function renderArrange() {
     const t = document.createElement('span');
     t.textContent = `${gi + 1}枚目・${g.length}枚まとめ`;
     h.appendChild(t);
-    // 分割数を − ＋ で変える
-    const ctl = document.createElement('span');
-    ctl.className = 'split';
-    const minus = document.createElement('button');
-    minus.type = 'button'; minus.className = 'ghost'; minus.textContent = '−';
-    minus.setAttribute('aria-label', `${gi + 1}枚目の分割を減らす`);
-    minus.addEventListener('click', () => changeSize(gi, -1));
-    const val = document.createElement('b');
-    val.textContent = `${g.length}分割`;
-    const plus = document.createElement('button');
-    plus.type = 'button'; plus.className = 'ghost'; plus.textContent = '＋';
-    plus.setAttribute('aria-label', `${gi + 1}枚目の分割を増やす`);
-    plus.disabled = g.length >= 9 || gi === groups.length - 1;
-    plus.addEventListener('click', () => changeSize(gi, 1));
-    ctl.append(minus, val, plus);
+    // 分割数を − ＋ か、数字を選んで変える
+    const ctl = splitCtl(groups, gi);
     // 上下に分ける（横の線）／左右に分ける（縦の線）
     const seg = document.createElement('span');
     seg.className = 'dirseg';
