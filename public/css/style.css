@@ -246,3 +246,12 @@ button.check { border: 0; padding: 0; cursor: pointer; width: 30px; height: 30px
 .resetbtns { display: flex; gap: 8px; }
 .resetbtns button { flex: 1; }
 @media (prefers-reduced-motion: reduce) { .atile .src.pending, .arow .src.pending, .gprev.pending { animation: none; } }
+
+/* 写真の下の白抜き（2026-12-10） */
+.wbmini { display: block; width: 100%; margin-top: 5px; padding: 6px 2px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--card); color: var(--accent); font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wbmini.done { border-color: var(--line); color: var(--muted); font-weight: 400; }
+.arow .wbmini { font-size: 11px; padding: 5px 0; }
+.acell { min-width: 0; }
+.acell .src { width: 100%; }
+.wball { display: block; width: 100%; margin-top: 8px; padding: 10px; font-size: 14px; font-weight: 700; color: var(--accent); }
+.resume { width: 100%; padding: 14px; font-size: 15px; }

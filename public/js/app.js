@@ -647,6 +647,7 @@ async function loadFiles(fileList) {
   state.rats = {}; state.dirs = {};
   els.empty.hidden = true; els.work.hidden = false;
   wbHot();
+  sessUnhold();                          // 「前回の続きを開く」を使わずに新しい写真を選んだ
   sess.hold++;                           // 読み込み中は保存しない（前回の保存は、新しい写真が出来上がるまで残る）
   try { await readInto(files.slice(0, MAX_PHOTOS)); } finally { sess.hold--; }
   await processAll();
@@ -1315,6 +1316,7 @@ function renderArrange() {
       tile.className = 'atile' + (picked ? ' picked' : '');
       tile.appendChild(srcButton(g[0], `${gi + 1}枚目の写真`, gi + 1, out ? out.url : null, out && out.stale));
       tile.appendChild(pickBtn(gi));
+      tile.appendChild(wbMini(state.order[g[0]], '✨ 白抜き'));
       // 1枚の写真も、うしろの写真を取りこんでまとめ写真にできる（2026-12-09）
       if (sizeLimit(groups, gi) > 1) {
         const bar = document.createElement('div');
@@ -1360,9 +1362,22 @@ function renderArrange() {
     row.className = 'arow';
     g.forEach((pos) => {
       const it = state.items[state.order[pos]];
-      row.appendChild(srcButton(pos, `${gi + 1}枚目のまとめ写真に入る写真`, null, it.pt ? it.pt.url : null, it.pt && it.pt.key !== itemKey(it)));
+      const cell = document.createElement('div');
+      cell.className = 'acell';
+      cell.append(srcButton(pos, `${gi + 1}枚目のまとめ写真に入る写真`, null, it.pt ? it.pt.url : null, it.pt && it.pt.key !== itemKey(it)),
+        wbMini(state.order[pos], '✨ 白抜き'));
+      row.appendChild(cell);
     });
     sec.append(row);
+    // まとめ写真の中を全部白抜き（2026-12-10 ユーザー「分割後の写真を白抜きできるようにして」）
+    const rest = g.map((pos) => state.order[pos]).filter((id) => !state.items[id].orig);
+    if (rest.length > 1 && els.wb) {
+      const all = document.createElement('button');
+      all.type = 'button'; all.className = 'ghost wball';
+      all.textContent = `✨ この中の写真${rest.length}枚を白抜き`;
+      all.addEventListener('click', () => wbStart(rest));
+      sec.append(all);
+    }
     sec.appendChild(pickBtn(gi));
     box.appendChild(sec);
   });
@@ -1373,6 +1388,21 @@ function renderArrange() {
   if ($('#act-wbfix')) $('#act-wbfix').hidden = !(selIt && selIt.orig);
   if ($('#act-wbone')) $('#act-wbone').hidden = !selIt || !!selIt.orig || !els.wb;
   if ($('#act-hand')) $('#act-hand').hidden = !selIt || !!selIt.orig;
+}
+
+// 写真の下の白抜きボタン。白抜き済みの写真は「白抜き済み」と出す（戻す・直すは写真を選んで下の操作から）
+function wbMini(id, label) {
+  const it = state.items[id];
+  const b = document.createElement('button');
+  b.type = 'button';
+  if (it && it.orig) {
+    b.className = 'wbmini done'; b.textContent = '白抜き済み'; b.disabled = true;
+    return b;
+  }
+  b.className = 'wbmini'; b.textContent = label;
+  b.hidden = !els.wb;
+  b.addEventListener('click', (e) => { e.stopPropagation(); wbStart([id]); });
+  return b;
 }
 
 // まとめ写真の区切りの位置を動かす（上下の線・左右の線）。動かしている間は小さな図だけ変え、指を離したら作り直す
@@ -1778,6 +1808,15 @@ async function thumbOf(blob) {
 }
 
 // 前回の続きを出す。出せたら true
+function sessUnhold() { if (sess.resumeHold) { sess.resumeHold = false; sess.hold--; } }
+// 前回の保存の時刻（無ければ 0）
+async function sessPeek() {
+  const db = await sessDb();
+  const meta = await idbReq(db.transaction('x').objectStore('x').get('meta'));
+  if (!meta || meta.v !== 1 || !Array.isArray(meta.items) || !meta.items.length) return 0;
+  if (!(Date.now() - meta.savedAt < SESS_MAX_AGE)) { sessClearDb(); return 0; }
+  return meta.savedAt;
+}
 async function sessRestore() {
   const r0 = state.runId;
   const db = await sessDb();
@@ -1929,7 +1968,28 @@ function init() {
   // 下書きを送ったあとの「📷 次の下書きの写真を選ぶ」から来た時は、前の写真を出さずに最初の画面（2026-12-09）
   let goNext = false;
   try { goNext = new URLSearchParams(location.search).get('next') === '1'; if (goNext) history.replaceState(null, '', location.pathname); } catch (_) {}
-  (goNext ? sessClearDb().then(() => false) : sessRestore()).then(async (ok) => {
+  // 開いた時は写真を選ぶ画面（2026-12-10 ユーザー「開いた段階で写真ライブラリから選ぶ感じで」）。
+  // ほかのアプリを見て戻った時（iOS が読み直す）のために、30分以内の続きだけは自動で出す。それより前は「前回の続きを開く」で
+  const openRecent = async () => {
+    const at = await sessPeek();
+    if (!at) return false;
+    if (Date.now() - at < 30 * 60 * 1000) return sessRestore();
+    // ボタンを出している間は、空の画面の保存で前回の分を消さない
+    sess.hold++; sess.resumeHold = true;
+    const em = els.empty, again = document.createElement('button');
+    again.type = 'button'; again.className = 'ghost resume';
+    const d = new Date(at);
+    again.textContent = `前回の続きを開く（${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}）`;
+    again.addEventListener('click', async () => {
+      again.disabled = true;
+      try { if (await sessRestore()) { sessUnhold(); await processAll(); setStatus('前回の続きから開きました'); } else again.remove(); }
+      catch (e) { console.error(e); again.remove(); }
+    });
+    const big = em && em.querySelector('.bigpick');
+    if (big) big.after(again);
+    return false;
+  };
+  (goNext ? sessClearDb().then(() => false) : openRecent()).then(async (ok) => {
     if (goNext) setStatus('次の下書きの写真を選んでください');
     sess.ready = true;
     if (ok) {
