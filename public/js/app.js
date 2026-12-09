@@ -1926,7 +1926,11 @@ function init() {
   window.addEventListener('pagehide', () => { sessSaveNow(); });
   render();
   // 前回の続き（IndexedDB に入れておいた写真と編集）を出す。使えない時は黙って最初の画面のまま
-  sessRestore().then(async (ok) => {
+  // 下書きを送ったあとの「📷 次の下書きの写真を選ぶ」から来た時は、前の写真を出さずに最初の画面（2026-12-09）
+  let goNext = false;
+  try { goNext = new URLSearchParams(location.search).get('next') === '1'; if (goNext) history.replaceState(null, '', location.pathname); } catch (_) {}
+  (goNext ? sessClearDb().then(() => false) : sessRestore()).then(async (ok) => {
+    if (goNext) setStatus('次の下書きの写真を選んでください');
     sess.ready = true;
     if (ok) {
       await processAll();

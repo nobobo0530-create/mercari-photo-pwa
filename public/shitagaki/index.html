@@ -157,7 +157,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     <div id="jobs"><div class="empty">読み込み中…</div></div>
   </section>
 </main>
-<div class="bar" id="bar"><div class="wrap"><button class="go" id="go" disabled>写真を選んでください</button></div></div>
+<div class="bar" id="bar"><div class="wrap"><div id="nextBox" hidden style="margin-bottom:8px;text-align:center;font-size:13px;color:var(--sub)">送りました。待たずに次の写真を送れます（順番に作ります）<a href="/?next=1" class="go" style="display:block;margin-top:6px;text-decoration:none;line-height:1.2;padding-top:14px;box-sizing:border-box">📷 次の下書きの写真を選ぶ</a></div><button class="go" id="go" disabled>写真を選んでください</button></div></div>
 
 <!-- 分割（フリマ用写真分割と同じ作り） -->
 <div class="sheet" id="sSplit" hidden>
@@ -478,6 +478,8 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     }).then(function(){
       tray=[]; $('memo').value=''; $('price').value='';
       busy=false; draw(); $('go').textContent='✅ 受け付けました'; setTimeout(draw,2500);
+      // 続けて次の下書きの写真を選べるように（前のが終わるのを待たなくてよい。Mac が順番に作る）
+      if($('nextBox')) $('nextBox').hidden=false;
       load();
     }).catch(function(e){
       busy=false; draw(); msgBox('送れませんでした：'+(e&&e.message||e)+'。電波の良い所でもう一度押してください。');
@@ -555,7 +557,11 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       else $('jobs').innerHTML=jobs.slice(0,15).map(function(x){
         var r=x.result||{};
         var h='<div class="job"><div class="jh"><span class="st '+x.status+'">'+(ST[x.status]||x.status)+'</span><span class="when">'+when(x.createdAt)+'・写真'+x.count+'枚'+(x.memo?'・'+esc(x.memo):'')+'</span></div>';
-        if(x.status==='waiting') h+='<div class="note">Mac が取りに来るのを待っています（ふつう1分以内）。</div><button class="link" data-c="'+x.id+'">取り消す</button>';
+        if(x.status==='waiting'){
+          // 順番待ち（2026-12-09 ユーザー「待ちの間に次の下書きを作って、今のやつが終わったら次のを」）。前に何件あるかを出す
+          var ahead=jobs.filter(function(y){ return y!==x&&(y.status==='running'||(y.status==='waiting'&&y.createdAt<x.createdAt)); }).length;
+          h+='<div class="note">'+(ahead?('順番待ちです（前に'+ahead+'件）。前のが終わると、続けて作ります。'):'Mac が取りに来るのを待っています（ふつう1分以内）。')+'</div><button class="link" data-c="'+x.id+'">取り消す</button>';
+        }
         if(x.status==='running') h+='<div class="note">在庫を探して、下書きを作っています（1点5〜10分ほど）。</div>';
         if(r.title||r.item){
           h+='<div class="res">'+(r.title?'<div class="ttl">'+esc(r.title)+'</div>':'')+
