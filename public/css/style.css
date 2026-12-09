@@ -213,3 +213,31 @@ body.has-actions { padding-bottom: calc(240px + var(--safe-b)); }
 body.noscroll { overflow: hidden; }
 .fixbox { z-index: 60; }
 .wbfixbtn { grid-column: 2; padding: 8px; font-size: 14px; font-weight: 700; border-radius: 10px; }
+
+/* 仕上がりと並べ替え・編集を1つに（2026-12-09） */
+.arrange { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@media (min-width: 560px) { .arrange { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.arrange > .agroup { grid-column: 1 / -1; position: relative; }
+.atile { position: relative; min-width: 0; border-radius: 8px; }
+.atile .src { width: 100%; }
+.atile .src img { object-fit: contain; background: #fff; }
+.atile.picked .src, .agroup.picked { box-shadow: 0 0 0 3px var(--accent); }
+.atile .src.sel { box-shadow: 0 0 0 2px var(--accent); }
+.atile .src.pending, .arow .src.pending, .gprev.pending { animation: pulse 1.2s ease-in-out infinite; }
+.src.stale img, .gprev.stale img { opacity: .55; }
+button.check { border: 0; padding: 0; cursor: pointer; width: 30px; height: 30px; font-size: 15px; z-index: 2; }
+.atile > .check, .agroup > .check { right: 4px; top: 4px; }
+.agroup.multi .ahead { flex-wrap: wrap; padding-right: 34px; }
+.picked > .check { background: var(--accent); color: var(--accent-fg); box-shadow: none; }
+.gmid { display: flex; gap: 10px; align-items: center; margin: 0 0 8px; }
+.gmid .ratbox { flex: 1; min-width: 0; margin: 0; }
+.gprev { flex: none; width: 88px; height: 88px; border-radius: 8px; overflow: hidden; background: var(--line); }
+.gprev img { width: 100%; height: 100%; object-fit: contain; background: #fff; display: block; }
+.arow .src { background: #fff; }
+.resetbox { margin-top: 2px; }
+.resetbox > button { width: 100%; }
+.resetask { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: grid; gap: 8px; }
+.resetask p { margin: 0; font-size: 13px; }
+.resetbtns { display: flex; gap: 8px; }
+.resetbtns button { flex: 1; }
+@media (prefers-reduced-motion: reduce) { .atile .src.pending, .arow .src.pending, .gprev.pending { animation: none; } }

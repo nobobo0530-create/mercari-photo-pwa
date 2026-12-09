@@ -11,7 +11,7 @@ const GAP = 14;               // まとめ写真のすき間
 const RADIUS = 14;            // まとめ写真の角の丸み
 
 const state = {
-  items: [],                  // { name, src: Blob, thumb: url, w, h, params, crop: {cx, cy, z}, fcrop?: {x, y, w, h} }
+  items: [],                  // { name, src: Blob, thumb: url, w, h, params, crop: {cx, cy, z}, fcrop?: {x, y, w, h}, rot, wb?, orig?, pt?: {key, url}（仕上がりの小さな写真）, sid（保存用の名前） }
   order: [],                  // 並び順（items の番号）
   outputs: [],                // { blob, url, name, count, key }
   selected: null,             // 並びの中で選んでいる位置
@@ -439,9 +439,47 @@ function changeSize(gi, delta) {
   scheduleReprocess();
 }
 
+function lookKey() { return `${state.mode}|${state.bright}|${state.pink}|${currentSat()}|${currentDelta().join(',')}`; }
+
+// まとめ写真の中の1枚ぶんの「仕上がりの小さな写真」の目印（変わったら作り直す）
+function itemKey(it) {
+  const c = it.crop, f = it.fcrop;
+  const fk = f ? `f${f.x.toFixed(4)},${f.y.toFixed(4)},${f.w.toFixed(4)},${f.h.toFixed(4)}` : '';
+  return `${lookKey()}|r${it.rot || 0}w${it.wb ? 1 : 0}s${it.src.size}${fk}:${c.cx.toFixed(3)},${c.cy.toFixed(3)},${c.z.toFixed(2)}`;
+}
+
+// まとめ写真の中の写真を、仕上がりの色味で小さく作る（2026-12-09。1つの画面にまとめるため）
+async function makeThumbs(run, groups) {
+  for (const g of groups) {
+    if (g.length < 2) continue;
+    let made = false;
+    for (const pos of g) {
+      const it = state.items[state.order[pos]];
+      if (!it) continue;
+      const key = itemKey(it);
+      if (it.pt && it.pt.key === key) continue;
+      await nextFrame();
+      if (run !== state.runId) return;
+      let url = null;
+      try {
+        const c = await renderPanel(it, 300, 300);
+        const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.8));
+        if (blob) url = URL.createObjectURL(blob);
+      } catch (e) { console.error(e); }
+      if (run !== state.runId) { if (url) URL.revokeObjectURL(url); return; }
+      if (url) {
+        if (it.pt && it.pt.url) URL.revokeObjectURL(it.pt.url);
+        it.pt = { key, url };
+        made = true;
+      }
+    }
+    if (made) renderArrange();
+  }
+}
+
 function groupKey(g, gi) {
   const rt = groupRat(gi);
-  const look = `${g.length > 1 ? groupDir(gi) + (rt.v ?? '') + ',' + (rt.h ?? '') : ''}|${state.mode}|${state.bright}|${state.pink}|${currentSat()}|${currentDelta().join(',')}`;
+  const look = `${g.length > 1 ? groupDir(gi) + (rt.v ?? '') + ',' + (rt.h ?? '') : ''}|${lookKey()}`;
   return look + '|' + g.map((pos) => {
     const id = state.order[pos], c = state.items[id].crop, f = state.items[id].fcrop;
     const fk = f ? `f${f.x.toFixed(4)},${f.y.toFixed(4)},${f.w.toFixed(4)},${f.h.toFixed(4)}` : '';
@@ -451,7 +489,7 @@ function groupKey(g, gi) {
 
 async function processAll() {
   const n = state.order.length;
-  if (!n) { state.busy = false; clearOutputs(); render(); renderGrid(); renderArrange(); return; }
+  if (!n) { state.busy = false; clearOutputs(); render(); renderArrange(); sessSoon(); return; }
   const run = ++state.runId;
   state.busy = true;
   const groups = currentGroups();
@@ -463,11 +501,10 @@ async function processAll() {
     const key = groupKey(g, i);
     const hit = cache.get(key);
     if (hit) used.add(hit);
-    return { blob: hit ? hit.blob : null, url: hit ? hit.url : null, name: `mercari_${i + 1}.jpg`, count: g.length, key };
+    return { blob: hit ? hit.blob : null, url: hit ? hit.url : null, name: `mercari_${i + 1}.jpg`, count: g.length, key, ids: g.map((pos) => state.order[pos]).join(',') };
   });
   for (const o of cache.values()) if (!used.has(o) && o.url) URL.revokeObjectURL(o.url);
   render();
-  renderGrid();
   renderArrange();
   const todo = state.outputs.filter((o) => !o.blob).length;
   let done = 0;
@@ -481,13 +518,16 @@ async function processAll() {
     if (run !== state.runId) return;            // 途中で設定が変わったらやり直し
     o.blob = blob;
     o.url = blob ? URL.createObjectURL(blob) : null;
-    renderGrid();
+    renderArrange();
   }
   state.busy = false;
   setStatus(n > groups.length
     ? `${n}枚の写真を${groups.length}枚に収めました`
     : `${groups.length}枚できました`);
   render();
+  renderArrange();
+  sessSoon();
+  await makeThumbs(run, groups);
 }
 
 // ---------- 読み込み ----------
@@ -543,16 +583,18 @@ async function loadFiles(fileList) {
   if (!files.length) return;
   state.runId++;
   clearOutputs();
-  for (const it of state.items) if (it.thumb) URL.revokeObjectURL(it.thumb);
+  for (const it of state.items) freeItem(it);
   state.items = [];
   state.order = [];
   state.selected = null;
   state.picked.clear();
   state.singles = null;
   state.sizes = null;
+  state.rats = {}; state.dirs = {};
   els.empty.hidden = true; els.work.hidden = false;
   wbHot();
-  await readInto(files.slice(0, MAX_PHOTOS));
+  sess.hold++;                           // 読み込み中は保存しない（前回の保存は、新しい写真が出来上がるまで残る）
+  try { await readInto(files.slice(0, MAX_PHOTOS)); } finally { sess.hold--; }
   await processAll();
   if (files.length > MAX_PHOTOS) setStatus(`多すぎるので、最初の${MAX_PHOTOS}枚だけ使いました`);
 }
@@ -564,7 +606,9 @@ async function addFiles(fileList) {
   if (!files.length) { if (room <= 0) setStatus(`写真は${MAX_PHOTOS}枚までです`); return; }
   state.runId++;
   const manual = state.sizes ? [...currentSizes()] : null;
-  const added = await readInto(files);
+  sess.hold++;
+  let added = 0;
+  try { added = await readInto(files); } finally { sess.hold--; }
   if (manual) {
     // 自分で分け方を決めていたら、それは残して、追加分だけうしろに4枚ずつのまとめ写真で足す
     let left = added;
@@ -612,11 +656,19 @@ async function rotatePos(pos) {
   try { bmp.close(); } catch (_) {}
   const { src, thumb } = await encodePhoto(c);
   URL.revokeObjectURL(it.thumb);
-  if (it.orig) { URL.revokeObjectURL(it.orig.thumb); delete it.orig; }   // 回した後は、白抜きを戻せない（向きが合わなくなるため）
+  if (it.orig) { URL.revokeObjectURL(it.orig.thumb); delete it.orig; it._bo = null; }   // 回した後は、白抜きを戻せない（向きが合わなくなるため）
   Object.assign(it, { src, thumb, w: c.width, h: c.height, rot: ((it.rot || 0) + 1) % 4, crop: { cx: 0.5, cy: 0.5, z: 1 } });
   delete it.fcrop;                       // 回すと切り取りの位置が合わなくなるので解除
   setStatus('右に回しました');
   scheduleReprocess();
+}
+
+function freeItem(it) {
+  try {
+    if (it.thumb) URL.revokeObjectURL(it.thumb);
+    if (it.pt && it.pt.url) URL.revokeObjectURL(it.pt.url);
+    if (it.orig && it.orig.thumb) URL.revokeObjectURL(it.orig.thumb);
+  } catch (_) {}
 }
 
 function clearOutputs() {
@@ -1019,38 +1071,15 @@ async function fixClose(ok) {
 
 function setStatus(t) { if (els.status) els.status.textContent = t; }
 
-function renderGrid() {
-  els.grid.innerHTML = '';
-  state.outputs.forEach((o, i) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'thumb' + (state.picked.has(i) ? ' picked' : '');
-    b.setAttribute('aria-pressed', state.picked.has(i) ? 'true' : 'false');
-    b.setAttribute('aria-label', `${i + 1}枚目を選ぶ`);
-    b.addEventListener('click', () => togglePick(i));
-    if (o.url) {
-      const img = document.createElement('img');
-      img.src = o.url; img.alt = `${i + 1}枚目`;
-      b.appendChild(img);
-    } else {
-      b.classList.add('pending');
-    }
-    const n = document.createElement('span');
-    n.className = 'num';
-    n.textContent = o.count > 1 ? `${i + 1}・${o.count}枚まとめ` : `${i + 1}`;
-    b.appendChild(n);
-    const ck = document.createElement('span');
-    ck.className = 'check'; ck.textContent = '✓';
-    b.appendChild(ck);
-    els.grid.appendChild(b);
-  });
-}
+// 仕上がり一覧と「並べ替え・編集」は1つにまとめた（2026-12-09）。古い呼び出しのために名前だけ残す
+function renderGrid() { renderArrange(); }
 
 function togglePick(i) {
   wbHot();
   if (state.picked.has(i)) state.picked.delete(i); else state.picked.add(i);
-  renderGrid();
+  renderArrange();
   render();
+  sessSoon();
 }
 
 function render() {
@@ -1144,6 +1173,8 @@ function buildTints() {
 
 // ---------- 並べ替え・アップ ----------
 
+// 仕上がりの写真と並べ替え・編集を1つにした画面（2026-12-09 ユーザー「上が編集した色味なのか、下がなのか、わかりづらい」）。
+// 1枚ずつの写真は仕上がり写真をそのまま、まとめ写真は枠の中に「まとめた仕上がり」と「中の写真（仕上がりの色味）」を並べる。
 function renderArrange() {
   const box = els.arrange;
   box.innerHTML = '';
@@ -1151,20 +1182,24 @@ function renderArrange() {
   const hint = els.actions && els.actions.querySelector(':scope > span');
   if (hint) hint.textContent = '移したい場所の写真をタップ'; // 古い index.html が残っていても文言をそろえる
   const groups = currentGroups();
-  const srcButton = (pos, label, num) => {
-    const it = state.items[state.order[pos]];
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'src' + (state.selected === pos ? ' sel' : '') + (it.fcrop ? ' zoomed' : it.crop.z > 1.001 ? ' zoomed' : '');
-    b.setAttribute('aria-label', label);
-    const img = document.createElement('img');
-    img.src = it.thumb; img.alt = '';
-    b.appendChild(img);
-    if (num) {
-      const n = document.createElement('span');
-      n.className = 'snum'; n.textContent = num;
-      b.appendChild(n);
-    }
+  // その仕上がり写真（今の設定のもの。まだなら、同じ写真で作った古いもの）
+  const outFor = (g, gi) => {
+    const o = state.outputs[gi];
+    if (!o || !o.url) return null;
+    const ids = g.map((pos) => state.order[pos]).join(',');
+    if (o.key === groupKey(g, gi)) return { url: o.url, stale: false };
+    return o.ids === ids && o.count === g.length ? { url: o.url, stale: true } : null;
+  };
+  const pickBtn = (gi) => {
+    const ck = document.createElement('button');
+    ck.type = 'button'; ck.className = 'check';
+    ck.textContent = '✓';
+    ck.setAttribute('aria-pressed', state.picked.has(gi) ? 'true' : 'false');
+    ck.setAttribute('aria-label', `${gi + 1}枚目を保存・白抜きに選ぶ`);
+    ck.addEventListener('click', (e) => { e.stopPropagation(); togglePick(gi); });
+    return ck;
+  };
+  const badges = (b, it) => {
     if (it.wb) {
       const w = document.createElement('span');
       w.className = 'wbbadge'; w.textContent = '白抜き';
@@ -1175,64 +1210,92 @@ function renderArrange() {
       z.className = 'zbadge'; z.textContent = it.fcrop ? '切り取り' : 'アップ';
       b.appendChild(z);
     }
+  };
+  const srcButton = (pos, label, num, url, stale) => {
+    const it = state.items[state.order[pos]];
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'src' + (state.selected === pos ? ' sel' : '') + (it.fcrop || it.crop.z > 1.001 ? ' zoomed' : '') + (url ? '' : ' pending') + (stale ? ' stale' : '');
+    b.setAttribute('aria-label', label);
+    if (url) {
+      const img = document.createElement('img');
+      img.src = url; img.alt = '';
+      b.appendChild(img);
+    }
+    if (num) {
+      const n = document.createElement('span');
+      n.className = 'snum'; n.textContent = num;
+      b.appendChild(n);
+    }
+    badges(b, it);
     b.addEventListener('click', () => onSourceTap(pos));
     return b;
   };
-  const section = (title, multi, gi) => {
+  groups.forEach((g, gi) => {
+    const picked = state.picked.has(gi);
+    if (g.length === 1) {
+      const it = state.items[state.order[g[0]]];
+      const out = outFor(g, gi);
+      const tile = document.createElement('div');
+      tile.className = 'atile' + (picked ? ' picked' : '');
+      tile.appendChild(srcButton(g[0], `${gi + 1}枚目の写真`, gi + 1, out ? out.url : null, out && out.stale));
+      tile.appendChild(pickBtn(gi));
+      box.appendChild(tile);
+      return;
+    }
     const sec = document.createElement('div');
-    sec.className = 'agroup' + (multi ? ' multi' : '');
+    sec.className = 'agroup multi' + (picked ? ' picked' : '');
     const h = document.createElement('div');
     h.className = 'ahead';
     const t = document.createElement('span');
-    t.textContent = title;
+    t.textContent = `${gi + 1}枚目・${g.length}枚まとめ`;
     h.appendChild(t);
-    if (multi) {
-      // 分割数を − ＋ で変える
-      const ctl = document.createElement('span');
-      ctl.className = 'split';
-      const minus = document.createElement('button');
-      minus.type = 'button'; minus.className = 'ghost'; minus.textContent = '−';
-      minus.setAttribute('aria-label', `${gi + 1}枚目の分割を減らす`);
-      minus.addEventListener('click', () => changeSize(gi, -1));
-      const val = document.createElement('b');
-      val.textContent = `${groups[gi].length}分割`;
-      const plus = document.createElement('button');
-      plus.type = 'button'; plus.className = 'ghost'; plus.textContent = '＋';
-      plus.setAttribute('aria-label', `${gi + 1}枚目の分割を増やす`);
-      plus.disabled = groups[gi].length >= 9 || gi === groups.length - 1;
-      plus.addEventListener('click', () => changeSize(gi, 1));
-      ctl.append(minus, val, plus);
-      // 上下に分ける（横の線）／左右に分ける（縦の線）
-      const seg = document.createElement('span');
-      seg.className = 'dirseg';
-      [['h', '上下'], ['v', '左右']].forEach(([d, lb]) => {
-        const b = document.createElement('button');
-        b.type = 'button'; b.textContent = lb;
-        b.className = groupDir(gi) === d ? 'on' : 'ghost';
-        b.setAttribute('aria-label', `${gi + 1}枚目を${lb}に分ける`);
-        b.addEventListener('click', () => setDir(gi, d));
-        seg.appendChild(b);
-      });
-      h.append(seg, ctl);
-    }
+    // 分割数を − ＋ で変える
+    const ctl = document.createElement('span');
+    ctl.className = 'split';
+    const minus = document.createElement('button');
+    minus.type = 'button'; minus.className = 'ghost'; minus.textContent = '−';
+    minus.setAttribute('aria-label', `${gi + 1}枚目の分割を減らす`);
+    minus.addEventListener('click', () => changeSize(gi, -1));
+    const val = document.createElement('b');
+    val.textContent = `${g.length}分割`;
+    const plus = document.createElement('button');
+    plus.type = 'button'; plus.className = 'ghost'; plus.textContent = '＋';
+    plus.setAttribute('aria-label', `${gi + 1}枚目の分割を増やす`);
+    plus.disabled = g.length >= 9 || gi === groups.length - 1;
+    plus.addEventListener('click', () => changeSize(gi, 1));
+    ctl.append(minus, val, plus);
+    // 上下に分ける（横の線）／左右に分ける（縦の線）
+    const seg = document.createElement('span');
+    seg.className = 'dirseg';
+    [['h', '上下'], ['v', '左右']].forEach(([d, lb]) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = lb;
+      b.className = groupDir(gi) === d ? 'on' : 'ghost';
+      b.setAttribute('aria-label', `${gi + 1}枚目を${lb}に分ける`);
+      b.addEventListener('click', () => setDir(gi, d));
+      seg.appendChild(b);
+    });
+    h.append(seg, ctl);
+    sec.append(h);
+    // まとめた仕上がり（小さく）と、区切りの位置
+    const mid = document.createElement('div');
+    mid.className = 'gmid';
+    const out = outFor(g, gi);
+    const prev = document.createElement('div');
+    prev.className = 'gprev' + (out ? '' : ' pending') + (out && out.stale ? ' stale' : '');
+    if (out) { const im = document.createElement('img'); im.src = out.url; im.alt = `${gi + 1}枚目の仕上がり`; prev.appendChild(im); }
+    mid.append(prev, ratioBox(gi, g.length));
+    sec.append(mid);
     const row = document.createElement('div');
     row.className = 'arow';
-    sec.append(h);
-    if (multi) sec.appendChild(ratioBox(gi, groups[gi].length));
+    g.forEach((pos) => {
+      const it = state.items[state.order[pos]];
+      row.appendChild(srcButton(pos, `${gi + 1}枚目のまとめ写真に入る写真`, null, it.pt ? it.pt.url : null, it.pt && it.pt.key !== itemKey(it)));
+    });
     sec.append(row);
+    sec.appendChild(pickBtn(gi));
     box.appendChild(sec);
-    return row;
-  };
-  // 1枚ずつの写真はひとまとめに表示して、一覧を短くする
-  const singles = groups.filter((g) => g.length === 1);
-  if (singles.length) {
-    const row = section(`1枚ずつ見せる写真（${singles.length}枚）`, false);
-    groups.forEach((g, gi) => { if (g.length === 1) row.appendChild(srcButton(g[0], `${gi + 1}枚目の写真`, gi + 1)); });
-  }
-  groups.forEach((g, gi) => {
-    if (g.length === 1) return;
-    const row = section(`${gi + 1}枚目`, true, gi);
-    g.forEach((pos) => row.appendChild(srcButton(pos, `${gi + 1}枚目のまとめ写真に入る写真`)));
   });
   els.actions.hidden = state.selected == null;
   document.body.classList.toggle('has-actions', state.selected != null);
@@ -1546,14 +1609,183 @@ function scheduleReprocess() {
   saveSettings();
   render();
   renderArrange();
+  sessSoon();
   clearTimeout(reTimer);
   reTimer = setTimeout(processAll, 350);
+}
+
+// ---------- 作業の保存（2026-12-09） ----------
+// ユーザー「ほかのアプリと行き来したり、時間たったりすると、はじめからになる」。iOS はバックグラウンドのアプリを止めるので、
+// 写真と編集を端末の中の箱（IndexedDB 'mpSession'）に入れておき、開き直したら続きから出す。外へは送らない。
+// 重い写真（Blob）は、変わった時だけ書く（'b:名前'）。軽い編集の内容は 'meta' にまとめて毎回書く。使えない時（プライベートモードなど）は黙って保存なしで動く。
+const sess = { dbp: null, timer: null, ready: false, hold: 0, saving: false, again: false, dead: false };
+const SESS_MAX_AGE = 7 * 24 * 3600 * 1000;
+function sessDb() {
+  if (sess.dead) return Promise.reject(new Error('保存なし'));
+  if (sess.dbp) return sess.dbp;
+  sess.dbp = new Promise((res, rej) => {
+    try {
+      if (!window.indexedDB) throw new Error('indexedDB なし');
+      const rq = indexedDB.open('mpSession', 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('x');
+      rq.onsuccess = () => res(rq.result);
+      rq.onerror = () => rej(rq.error || new Error('開けない'));
+      rq.onblocked = () => rej(new Error('blocked'));
+    } catch (e) { rej(e); }
+  }).catch((e) => { sess.dead = true; throw e; });
+  return sess.dbp;
+}
+const idbReq = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const idbDone = (tx) => new Promise((res, rej) => { tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('中止')); });
+
+function sessSoon() {
+  if (!sess.ready || sess.hold || sess.dead) return;
+  clearTimeout(sess.timer);
+  sess.timer = setTimeout(sessSaveNow, 500);
+}
+
+async function sessSaveNow() {
+  clearTimeout(sess.timer); sess.timer = null;
+  if (!sess.ready || sess.hold || sess.dead) return;
+  if (sess.saving) { sess.again = true; return; }
+  sess.saving = true;
+  try {
+    const db = await sessDb();
+    const list = state.order.map((id) => state.items[id]).filter(Boolean);   // 外した写真は残さない
+    list.forEach((it) => { if (!it.sid) it.sid = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); });
+    const tx = db.transaction('x', 'readwrite');
+    const st = tx.objectStore('x');
+    const wrote = [];
+    if (!list.length) {
+      st.clear();
+    } else {
+      const meta = JSON.parse(JSON.stringify({
+        v: 1, savedAt: Date.now(),
+        items: list.map((it) => ({ sid: it.sid, name: it.name, w: it.w, h: it.h, params: it.params, rot: it.rot || 0, crop: it.crop, fcrop: it.fcrop || null, wb: it.wb ? 1 : 0, hasOrig: !!it.orig })),
+        singles: state.singles, sizes: state.sizes, rats: state.rats || {}, dirs: state.dirs || {}, picked: [...state.picked],
+      }));
+      const keep = new Set(list.map((it) => 'b:' + it.sid));
+      const kr = st.getAllKeys();
+      kr.onsuccess = () => {
+        for (const k of kr.result) if (typeof k === 'string' && k.startsWith('b:') && !keep.has(k)) st.delete(k);
+        for (const it of list) {
+          const osrc = it.orig ? it.orig.src : null;
+          if (it._bs === it.src && it._bo === osrc) continue;
+          st.put({ src: it.src, orig: it.orig ? { src: it.orig.src, w: it.orig.w, h: it.orig.h, params: it.orig.params } : null }, 'b:' + it.sid);
+          wrote.push([it, it.src, osrc]);
+        }
+        st.put(meta, 'meta');
+      };
+    }
+    await idbDone(tx);
+    for (const [it, a, b] of wrote) { it._bs = a; it._bo = b; }
+  } catch (e) {
+    console.error('作業の保存に失敗', e);
+  } finally {
+    sess.saving = false;
+    if (sess.again) { sess.again = false; sessSaveNow(); }
+  }
+}
+
+async function sessClearDb() {
+  try {
+    const db = await sessDb();
+    const tx = db.transaction('x', 'readwrite');
+    tx.objectStore('x').clear();
+    await idbDone(tx);
+  } catch (_) {}
+}
+
+async function thumbOf(blob) {
+  const bmp = await createImageBitmap(blob);
+  const t = document.createElement('canvas');
+  const ts = 240 / Math.min(bmp.width, bmp.height);
+  t.width = Math.max(1, Math.round(bmp.width * ts)); t.height = Math.max(1, Math.round(bmp.height * ts));
+  t.getContext('2d').drawImage(bmp, 0, 0, t.width, t.height);
+  try { bmp.close(); } catch (_) {}
+  return URL.createObjectURL(await new Promise((res) => t.toBlob(res, 'image/jpeg', 0.8)));
+}
+
+// 前回の続きを出す。出せたら true
+async function sessRestore() {
+  const r0 = state.runId;
+  const db = await sessDb();
+  const meta = await idbReq(db.transaction('x').objectStore('x').get('meta'));
+  if (!meta || meta.v !== 1 || !Array.isArray(meta.items) || !meta.items.length) return false;
+  if (!(Date.now() - meta.savedAt < SESS_MAX_AGE)) { sessClearDb(); return false; }
+  const st2 = db.transaction('x').objectStore('x');
+  const blobs = await Promise.all(meta.items.map((m) => idbReq(st2.get('b:' + m.sid))));
+  els.empty.hidden = true; els.work.hidden = false;
+  const items = [];
+  try {
+    for (let i = 0; i < meta.items.length; i++) {
+      const m = meta.items[i], b = blobs[i];
+      if (!b || !(b.src instanceof Blob) || !m.params || !m.crop || !(m.w > 0) || !(m.h > 0)) continue;
+      setStatus(`前回の続きを開いています… ${i + 1} / ${meta.items.length}`);
+      await nextFrame();
+      const it = { name: m.name, src: b.src, thumb: await thumbOf(b.src), w: m.w, h: m.h, params: m.params, rot: m.rot || 0, crop: m.crop, sid: m.sid };
+      if (m.fcrop) it.fcrop = m.fcrop;
+      if (m.wb) it.wb = 1;
+      if (m.hasOrig && b.orig && b.orig.src instanceof Blob) it.orig = { src: b.orig.src, thumb: await thumbOf(b.orig.src), w: b.orig.w, h: b.orig.h, params: b.orig.params };
+      it._bs = it.src; it._bo = it.orig ? it.orig.src : null;
+      items.push(it);
+    }
+  } catch (e) { items.forEach(freeItem); throw e; }
+  if (!items.length || state.runId !== r0 || state.items.length) { items.forEach(freeItem); if (!state.items.length) els.work.hidden = true, els.empty.hidden = false; return false; }
+  state.items = items;
+  state.order = items.map((_, i) => i);
+  state.singles = typeof meta.singles === 'number' ? meta.singles : null;
+  state.sizes = Array.isArray(meta.sizes) && meta.sizes.every((x) => Number.isInteger(x) && x > 0) ? meta.sizes : null;
+  state.rats = meta.rats && typeof meta.rats === 'object' ? meta.rats : {};
+  state.dirs = meta.dirs && typeof meta.dirs === 'object' ? meta.dirs : {};
+  state.picked = new Set(Array.isArray(meta.picked) ? meta.picked.filter((x) => Number.isInteger(x)) : []);
+  state.selected = null;
+  return true;
+}
+
+// 「最初からやり直す」（画面の中で確かめる。window.confirm は使わない）
+function doReset() {
+  state.runId++;
+  clearTimeout(reTimer); clearTimeout(sess.timer);
+  clearOutputs();
+  for (const it of state.items) freeItem(it);
+  state.items = []; state.order = []; state.selected = null;
+  state.picked.clear(); state.singles = null; state.sizes = null; state.rats = {}; state.dirs = {};
+  state.busy = false;
+  els.actions.hidden = true; document.body.classList.remove('has-actions');
+  setStatus('');
+  render(); renderArrange();
+  sessClearDb();
+}
+
+function buildReset() {
+  const row = document.querySelector('#work .controls .row');
+  if (!row || document.getElementById('reset-box')) return;
+  const wrap = document.createElement('div');
+  wrap.id = 'reset-box'; wrap.className = 'resetbox';
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.className = 'ghost small'; btn.textContent = '最初からやり直す';
+  const ask = document.createElement('div');
+  ask.className = 'resetask'; ask.hidden = true;
+  const msg = document.createElement('p');
+  msg.textContent = '今の写真と編集をすべて消して、最初の画面に戻します。よろしいですか？';
+  const no = document.createElement('button');
+  no.type = 'button'; no.className = 'ghost small'; no.textContent = 'やめる';
+  const yes = document.createElement('button');
+  yes.type = 'button'; yes.className = 'primary small'; yes.textContent = '消してやり直す';
+  btn.addEventListener('click', () => { btn.hidden = true; ask.hidden = false; });
+  no.addEventListener('click', () => { ask.hidden = true; btn.hidden = false; });
+  yes.addEventListener('click', () => { ask.hidden = true; btn.hidden = false; doReset(); });
+  const bs = document.createElement('div'); bs.className = 'resetbtns'; bs.append(no, yes);
+  ask.append(msg, bs);
+  wrap.append(btn, ask);
+  row.after(wrap);
 }
 
 function init() {
   loadSettings();
   Object.assign(els, {
-    empty: $('#empty'), work: $('#work'), grid: $('#grid'), status: $('#status'),
+    empty: $('#empty'), work: $('#work'), status: $('#status'),
     input: $('#file'), saveAll: $('#save-all'), toDraft: $('#to-draft'),
     bright: $('#bright'), pink: $('#pink'), brightVal: $('#bright-val'), pinkVal: $('#pink-val'), pinkWrap: $('#pink-wrap'), sat: $('#sat'), satVal: $('#sat-val'), tints: $('#tints'),
     singlesWrap: $('#singles-wrap'), singlesVal: $('#singles-val'), singlesMinus: $('#singles-minus'), singlesPlus: $('#singles-plus'),
@@ -1569,6 +1801,7 @@ function init() {
   } else {
     try { sessionStorage.removeItem('mp-reload'); } catch (_) {}
   }
+  { const og = $('#grid'); if (og) og.hidden = true; }     // 古い index.html に残った仕上がり一覧は使わない（2026-12-09 に1つにまとめた）
   initEditor();
   $('#act-zoom').addEventListener('click', openEditor);
   if ($('#act-crop') && initCropper()) $('#act-crop').addEventListener('click', openCropper);
@@ -1582,7 +1815,7 @@ function init() {
   document.querySelectorAll('.pick').forEach((b) => b.addEventListener('click', () => els.input.click()));
   els.saveAll.addEventListener('click', saveAll);
   els.toDraft.addEventListener('click', toDraft);
-  els.clearPick.addEventListener('click', () => { state.picked.clear(); renderGrid(); render(); });
+  els.clearPick.addEventListener('click', () => { state.picked.clear(); renderArrange(); render(); sessSoon(); });
   if (els.wbPick && els.wb) {
     els.wbPick.addEventListener('click', wbStart);
     $('#wb-ok').addEventListener('click', wbApply);
@@ -1609,7 +1842,18 @@ function init() {
   els.singlesMinus.addEventListener('click', () => stepSingles(-1));
   els.singlesPlus.addEventListener('click', () => stepSingles(1));
 
+  buildReset();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sessSaveNow(); });
+  window.addEventListener('pagehide', () => { sessSaveNow(); });
   render();
+  // 前回の続き（IndexedDB に入れておいた写真と編集）を出す。使えない時は黙って最初の画面のまま
+  sessRestore().then(async (ok) => {
+    sess.ready = true;
+    if (ok) {
+      await processAll();
+      setStatus('前回の続きから開きました');
+    } else render();
+  }).catch((e) => { sess.ready = true; console.error('前回の続きを開けない', e); setStatus(''); render(); });
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
