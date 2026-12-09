@@ -810,7 +810,7 @@ function wbClose() {
   els.wb.hidden = true; document.body.style.overflow = '';
   wb.urls.forEach((u) => URL.revokeObjectURL(u)); wb.urls = [];
 }
-function wbFail(msg) { $('#wb-title').textContent = '白くできませんでした'; $('#wb-msg').textContent = msg; $('#wb-ok').hidden = true; $('#wb-cancel').textContent = '閉じる'; }
+function wbFail(msg) { $('#wb-title').textContent = '白くできませんでした'; $('#wb-msg').textContent = msg + '　自分で白くする時は、写真をタップして「✏️ 指で白く」で、背景をなぞってください'; $('#wb-ok').hidden = true; $('#wb-cancel').textContent = '閉じる'; }
 // 「今アプリを使っている」と Mac に知らせる（2026-12-07）。Mac はこの合図から15分、3秒おきに白抜きの依頼を見に来る。
 // 写真を入れた時・選んだ時に送る（2分に1回まで）。合言葉が無い時は送らない
 let wbHotAt = 0;
@@ -831,8 +831,9 @@ async function wbAskKey() {
   try { localStorage.setItem('shitagakiKey', k); } catch (e) {}
   return true;
 }
-async function wbStart() {
-  const ids = wbTargets();
+// only = 写真の番号の並び（「並べ替え・編集」で選んだ1枚だけを白抜きする時。2026-12-09 ユーザー「分割したやつも、白抜きできるように」）
+async function wbStart(only) {
+  const ids = Array.isArray(only) ? only : wbTargets();
   if (!ids.length || state.busy) return;
   if (!wbKey() && !(await wbAskKey())) return;
   Object.assign(wb, { stop: false, ids, results: [], use: new Set(), wid: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) });
@@ -947,6 +948,7 @@ async function wbApply() {
     Object.assign(it, { src, thumb, w: c.width, h: c.height, params, wb: 1 });
   }
   state.picked.clear();
+  state.selected = null;
   setStatus(`${pairs.length}枚の背景を白くしました。戻す時は「並べ替え・編集」でその写真を選んで「白抜きを戻す」`);
   scheduleReprocess();
 }
@@ -979,7 +981,7 @@ function fixBuild() {
       <button type="button" data-m="pan">✋ 動かす</button>
     </div>
     <div class="fxrow">
-      <span class="fxlb">筆の太さ</span><input id="fx-size" type="range" min="8" max="80" step="1"><i class="fxdot" id="fx-dot"></i>
+      <span class="fxlb">筆の太さ</span><input id="fx-size" type="range" min="8" max="160" step="1"><i class="fxdot" id="fx-dot"></i>
     </div>
     <div class="fxrow">
       <span class="fxlb">拡大</span>
@@ -1086,14 +1088,33 @@ async function fixOpen() {
   });
 }
 
+// 白抜きしていない写真を、自分で指でなぞって白くする（2026-12-09 ユーザー「白抜きはできなければ、自分で指で背景を白抜きできるように」）。
+// 白抜きと同じ扱い（元の写真は残すので「白抜きを戻す」で戻せる。「元に戻す」の筆で元の柄に戻せる）
+async function handOpen() {
+  if (state.selected == null) return;
+  const it = state.items[state.order[state.selected]];
+  if (!it) return;
+  await fixOpenWith(it.src, it.orig ? it.orig.src : it.src, async (cv) => {
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    const params = analyze(ctx.getImageData(0, 0, cv.width, cv.height).data);
+    const { src, thumb } = await encodePhoto(cv);
+    if (!it.orig) it.orig = { src: it.src, thumb: it.thumb, w: it.w, h: it.h, params: it.params };
+    else URL.revokeObjectURL(it.thumb);
+    Object.assign(it, { src, thumb, params, wb: 1 });
+    setStatus('背景を白くしました。戻す時は、その写真を選んで「白抜きを戻す」');
+    state.selected = null;
+    scheduleReprocess();
+  }, 'white');
+}
+
 // whiteBlob = 白くした写真、origBlob = 元の写真。OK でなぞった所があれば done(仕上がりの canvas) を呼ぶ
-async function fixOpenWith(whiteBlob, origBlob, done) {
+async function fixOpenWith(whiteBlob, origBlob, done, mode) {
   const el = fixBuild();
   fix.done = done;
   const bw = await createImageBitmap(whiteBlob), bo = await createImageBitmap(origBlob);
   const W = bw.width, H = bw.height;
   const mk = (b) => { const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').drawImage(b, 0, 0, W, H); return c; };
-  Object.assign(fix, { W, H, base: mk(bw), orig: mk(bo), strokes: [], cur: null, z: 1, tx: 0, ty: 0, mode: 'back' });
+  Object.assign(fix, { W, H, base: mk(bw), orig: mk(bo), strokes: [], cur: null, z: 1, tx: 0, ty: 0, mode: mode || 'back' });
   try { bw.close(); bo.close(); } catch (_) {}
   fix.out = el.querySelector('#fx-cv');
   fix.out.width = W; fix.out.height = H;
@@ -1152,7 +1173,7 @@ function render() {
   if (els.wbPick) {
     els.wbPick.hidden = !pickN;
     els.wbPick.disabled = state.busy;
-    els.wbPick.textContent = `✨ ${pickN}枚を白抜き`;
+    els.wbPick.textContent = `✨ 写真${wbTargets().length}枚を白抜き`;   // まとめ写真は中の写真ぜんぶを数える
   }
   els.bright.value = state.bright;
   els.pink.value = state.pink;
@@ -1350,6 +1371,8 @@ function renderArrange() {
   const selIt = state.selected != null ? state.items[state.order[state.selected]] : null;
   if ($('#act-unwb')) $('#act-unwb').hidden = !(selIt && selIt.orig);
   if ($('#act-wbfix')) $('#act-wbfix').hidden = !(selIt && selIt.orig);
+  if ($('#act-wbone')) $('#act-wbone').hidden = !selIt || !!selIt.orig || !els.wb;
+  if ($('#act-hand')) $('#act-hand').hidden = !selIt || !!selIt.orig;
 }
 
 // まとめ写真の区切りの位置を動かす（上下の線・左右の線）。動かしている間は小さな図だけ変え、指を離したら作り直す
@@ -1865,7 +1888,7 @@ function init() {
   els.toDraft.addEventListener('click', toDraft);
   els.clearPick.addEventListener('click', () => { state.picked.clear(); renderArrange(); render(); sessSoon(); });
   if (els.wbPick && els.wb) {
-    els.wbPick.addEventListener('click', wbStart);
+    els.wbPick.addEventListener('click', () => wbStart());
     $('#wb-ok').addEventListener('click', wbApply);
     $('#wb-cancel').addEventListener('click', () => { const w = wb.wid; wb.stop = true; wbClose(); if (w) wbApi('POST', { action: 'wbpurge', wid: w }).catch(() => {}); });
   }
@@ -1876,6 +1899,14 @@ function init() {
     fb.type = 'button'; fb.id = 'act-wbfix'; fb.className = 'ghost'; fb.hidden = true; fb.textContent = '白抜きを直す';
     fb.addEventListener('click', fixOpen);
     $('#act-unwb').after(fb);
+    // 選んだ1枚だけ白抜き／指で白く（まとめ写真の中の写真もこれで。2026-12-09）
+    const w1 = document.createElement('button');
+    w1.type = 'button'; w1.id = 'act-wbone'; w1.className = 'ghost'; w1.hidden = true; w1.textContent = '✨ 白抜き';
+    w1.addEventListener('click', () => { if (state.selected != null) wbStart([state.order[state.selected]]); });
+    const hd = document.createElement('button');
+    hd.type = 'button'; hd.id = 'act-hand'; hd.className = 'ghost'; hd.hidden = true; hd.textContent = '✏️ 指で白く';
+    hd.addEventListener('click', handOpen);
+    fb.after(w1, hd);
   }
 
   els.bright.addEventListener('input', (e) => { state.bright = +e.target.value; scheduleReprocess(); });
