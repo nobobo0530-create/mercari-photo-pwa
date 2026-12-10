@@ -91,6 +91,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
 .inv .ih{font-size:11.5px;font-weight:800;color:var(--sub);letter-spacing:.04em}
 .inv .in{font-weight:700;font-size:13.5px}
 .inv a{color:var(--sel)}
+.dupbox{margin-top:6px;font-size:14px;font-weight:800;color:var(--red);background:var(--redbg);border:1.5px solid var(--red);border-radius:10px;padding:9px 11px;line-height:1.55}.dupbox a{color:var(--red)}
 .okline{margin-top:6px;font-size:13px;color:var(--ok);background:var(--okbg);border-radius:10px;padding:6px 10px}
 .pkr{display:flex;gap:10px;align-items:center;width:100%;text-align:left;margin-top:6px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:8px;font-size:12.5px;line-height:1.5}
 .pkr img,.pkr .nophoto{width:56px;height:56px;object-fit:cover;border-radius:8px;flex:none;background:var(--seg)}
@@ -623,6 +624,9 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
         }
         if(x.status==='done'){
           var cs=r.cands||[];
+          // 二重出品の確かめ（2026-12-10 ユーザー「仕入れに紐付けるタイミングで2出品になっていないか確認。なっている警告をつけて」）
+          if(r.dup) h+='<div class="dupbox">⚠️ 二重出品のおそれ：'+esc(r.dup)+(r.dupUrl?'<br><a href="'+esc(r.dupUrl)+'" target="_blank" rel="noopener">相手の出品を見る</a>':'')+'</div>';
+          else if(r.dupChecked) h+='<div class="okline">✓ '+esc(r.dupChecked)+'</div>';
           if(x.pickState==='waiting') h+='<div class="warnbox">Mac が結びつけ直しています…（数分）。終わると、下書きの説明文も新しい管理番号になります。</div>';
           else if(r.sure&&r.linked) h+='<div class="okline">✓ 仕入れに結びつけて、出品済みにしました</div>';
           else if(x.pickState==='done'&&x.pick&&x.pick.itemId==='none') h+='<div class="warnbox">仕入れには結びつけていません（どれでもない を選びました）。</div>';
