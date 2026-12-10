@@ -1819,13 +1819,26 @@ function buildHome() {
   home.innerHTML = '<p class="hstat" hidden></p><div class="hrecent" hidden><div class="hrh"><b>さいきんの下書き</b><a href="shitagaki/#jobs">すべて見る ›</a></div><div class="hgrid"></div></div>';
   const link = em.querySelector('.seedrafts');
   if (link) link.before(home); else em.appendChild(home);
+  // 下書きの一覧で「写真を入れ替える」を押して来た時（2026-12-10）
+  const rid = homeRep();
+  if (rid && big) {
+    const ban = document.createElement('div');
+    ban.className = 'repban';
+    ban.innerHTML = '<b>📷 写真の入れ替え</b><span class="rpt">選んだ下書き</span>の写真を入れ替えます。新しい写真を選んで、白抜きしてから「📝 メルカリの下書きに保存」へ。<button type="button" class="ghost">やめる</button>';
+    ban.querySelector('button').addEventListener('click', () => { try { localStorage.removeItem('shitagakiRep'); } catch (e) {} ban.remove(); });
+    big.before(ban);
+    const hb = big.querySelector('.hbig'); if (hb) hb.textContent = '入れ替える写真を選ぶ';
+  }
   homeLoad(home, link);
 }
+function homeRep() { try { const v = JSON.parse(localStorage.getItem('shitagakiRep') || 'null'); return v && v.id && Date.now() - v.at < 2 * 3600 * 1000 ? v.id : ''; } catch (e) { return ''; } }
 async function homeLoad(home, link) {
   if (!wbKey()) return;
   let j;
   try { j = await wbApi('GET'); } catch (e) { return; }
   const jobs = (j.jobs || []).filter((x) => x.status !== 'cancelled');
+  const rt = jobs.find((x) => x.id === homeRep()), rpt = document.querySelector('.repban .rpt');
+  if (rt && rpt) rpt.textContent = '「' + String((rt.result && (rt.result.title || rt.result.item)) || '選んだ下書き') + '」';
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const day = (d) => { const t = new Date(d); return t.getFullYear() + '-' + t.getMonth() + '-' + t.getDate(); };
   const today = day(Date.now());

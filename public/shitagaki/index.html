@@ -41,6 +41,7 @@ main{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
 .rp.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
 .rp.on::after{content:'✓';position:absolute;right:6px;top:6px;width:24px;height:24px;border-radius:50%;background:var(--acc);color:#fff;display:grid;place-items:center;font-weight:900}
 .repl{margin-top:6px;font-size:13px;font-weight:700;color:var(--acc)}
+.repbtn{display:block;width:100%;margin-top:8px;padding:11px;border-radius:12px;border:1.5px solid var(--acc);background:var(--card);color:var(--acc);font-size:14px;font-weight:800}
 .sh{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:800;margin:0 0 12px}
 .no{width:24px;height:24px;border-radius:12px;background:var(--acc);color:var(--acc-ink);font-size:13px;display:inline-flex;align-items:center;justify-content:center;flex:none}
 .hint{font-size:13px;color:var(--sub);line-height:1.65;margin:10px 0 0}
@@ -352,7 +353,9 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     }).join(''):'<p class="hint">入れ替えられる下書きがまだありません。</p>';
     [].forEach.call($('repList').querySelectorAll('[data-rp]'),function(b){ b.onclick=function(){ repTarget=b.dataset.rp; drawRep(); draw(); }; });
   }
-  $('mNew').onclick=function(){ setMode(false); };
+  function repSaved(){ try{ var v=JSON.parse(localStorage.getItem('shitagakiRep')||'null'); if(v&&v.id&&Date.now()-v.at<2*3600*1000) return v.id; }catch(e){} return ''; }
+  function repForget(){ try{ localStorage.removeItem('shitagakiRep'); }catch(e){} }
+  $('mNew').onclick=function(){ repForget(); setMode(false); };
   $('mRep').onclick=function(){ setMode(true); };
   $('pickBtn').onclick=function(){ $('file').value=''; $('file').click(); };
   $('file').onchange=function(){
@@ -523,7 +526,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       if(repMode&&repTarget) body.replaceOf=repTarget;
       return api('POST',body);
     }).then(function(){
-      tray=[]; $('memo').value=''; $('price').value=''; setMode(false);
+      tray=[]; $('memo').value=''; $('price').value=''; repForget(); setMode(false);
       busy=false; draw(); $('go').textContent='✅ 受け付けました'; setTimeout(draw,2500);
       // 続けて次の下書きの写真を選べるように（前のが終わるのを待たなくてよい。Mac が順番に作る）
       if($('nextBox')) $('nextBox').hidden=false;
@@ -643,12 +646,18 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
           }
           if(x.pickNote) h+='<div class="note">'+esc(x.pickNote)+'</div>';
           if(x.pickState!=='waiting') h+='<button class="link" data-r="'+x.id+'">仕入れを選び直す</button>';
+          // 写真だけ入れ替える（白抜きし直しなど。2026-12-10 ユーザー「白抜きし直しできない」）
+          if(!x.replaceOf) h+='<button class="repbtn" data-rep="'+x.id+'">📷 写真を入れ替える（白抜きし直す）</button>';
         }
         if(x.note) h+='<div class="note">'+esc(x.note)+'</div>';
         return h+'</div>';
       }).join('');
       [].forEach.call($('jobs').querySelectorAll('[data-p]'),function(b){ b.onclick=function(){ b.disabled=true; api('POST',{action:'pick',id:b.dataset.p,itemId:b.dataset.i}).then(load).catch(function(e){ msgBox(e.message); load(); }); }; });
       [].forEach.call($('jobs').querySelectorAll('[data-r]'),function(b){ b.onclick=function(){ openPick(b.dataset.r); }; });
+      [].forEach.call($('jobs').querySelectorAll('[data-rep]'),function(b){ b.onclick=function(){
+        try{ localStorage.setItem('shitagakiRep',JSON.stringify({id:b.dataset.rep,at:Date.now()})); }catch(e){}
+        location.href='/?next=1&rep=1';
+      }; });
       [].forEach.call($('jobs').querySelectorAll('[data-c]'),function(b){ b.onclick=function(){ b.disabled=true; api('POST',{action:'cancel',id:b.dataset.c}).then(load).catch(function(e){ msgBox(e.message); load(); }); }; });
       // 最初の画面の「作った下書き・結びつけの結果を見る」から来た時は、一覧まで下げる（2026-12-07）
       if(location.hash==='#jobs'&&!load.scrolled){ load.scrolled=true; try{ $('jobsCard').scrollIntoView({block:'start'}); }catch(e){} }
@@ -659,6 +668,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
   $('reload').onclick=load;
   document.addEventListener('visibilitychange',function(){ if(!document.hidden) load(); });
   load(); draw();
+  if(repSaved()){ repTarget=repSaved(); setMode(true); repTarget=repSaved(); drawRep(); draw(); }
   // メルカリ写真の仕上がり写真を受け取る（IndexedDB 'draftHandoff'）。受け取ったら箱から消す
   try{
     var oq=indexedDB.open('draftHandoff',1);
