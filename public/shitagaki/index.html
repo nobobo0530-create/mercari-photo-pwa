@@ -515,19 +515,31 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       .then(function(b64){ return api('POST',{action:'photo',rid:rid,n:i+1,data:b64}); })
       .catch(function(e){ if((tries||0)<2) return new Promise(function(r){setTimeout(r,1500)}).then(function(){ return sendOne(rid,i,(tries||0)+1); }); throw e; });
   }
+  // 白抜き前の写真を、長い辺1600pxの JPEG にして番号0で送る。うまくいかなくても下書きは止めない
+  var refBlob=null;
+  function sendRef(rid){
+    if(!refBlob) return Promise.resolve(false);
+    return loadBitmap(refBlob).then(function(b){
+      var s=Math.min(1,1600/Math.max(b.width,b.height)), c=document.createElement('canvas');
+      c.width=Math.round(b.width*s); c.height=Math.round(b.height*s);
+      c.getContext('2d').drawImage(b,0,0,c.width,c.height); if(b.close) b.close();
+      return api('POST',{action:'photo',rid:rid,n:0,data:c.toDataURL('image/jpeg',0.8).split(',')[1]});
+    }).then(function(){ return true; }).catch(function(){ return false; });
+  }
   $('go').onclick=function(){
     if(busy||!tray.length) return;
     busy=true; $('go').disabled=true;
-    var rid='d'+Date.now().toString(36), n=tray.length, i=0;
+    var rid='d'+Date.now().toString(36), n=tray.length, i=0, hasRef=false;
     var next=function(){ if(i>=n) return Promise.resolve(); $('go').textContent='写真を送っています '+(i+1)+'/'+n+'…'; return sendOne(rid,i).then(function(){ i++; return next(); }); };
-    next().then(function(){
+    next().then(function(){ return sendRef(rid).then(function(ok){ hasRef=ok; }); }).then(function(){
       $('go').textContent='受け付けています…';
       var th=''; try{ var c=render(tray[0],200); th=c.toDataURL('image/jpeg',0.6); if(th.length>20000) th=''; }catch(e){}
       var body={action:'submit',rid:rid,count:n,memo:repMode?'':$('memo').value.trim(),price:repMode?0:(Number(String($('price').value).replace(/[^\d]/g,''))||0),thumb:th};
       if(repMode&&repTarget) body.replaceOf=repTarget;
+      if(hasRef) body.ref=1;
       return api('POST',body);
     }).then(function(){
-      tray=[]; $('memo').value=''; $('price').value=''; repForget(); setMode(false);
+      tray=[]; refBlob=null; $('memo').value=''; $('price').value=''; repForget(); setMode(false);
       busy=false; draw(); $('go').textContent='✅ 受け付けました'; setTimeout(draw,2500);
       // 続けて次の下書きの写真を選べるように（前のが終わるのを待たなくてよい。Mac が順番に作る）
       if($('nextBox')) $('nextBox').hidden=false;
@@ -679,6 +691,8 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     oq.onupgradeneeded=function(){ oq.result.createObjectStore('x'); };
     oq.onsuccess=function(){
       var db=oq.result, tx=db.transaction('x','readwrite'), st=tx.objectStore('x'), g=st.get('photos');
+      // 採寸の物差し用の白抜き前の写真（無ければ空）。出品の写真には入れず、送る時に別に添える
+      try{ var gr=st.get('ref'); gr.onsuccess=function(){ refBlob=gr.result||null; st.delete('ref'); }; }catch(e){}
       g.onsuccess=function(){
         var blobs=(g.result||[]).slice(0,MAX); st.delete('photos');
         if(!blobs.length){ db.close(); return; }

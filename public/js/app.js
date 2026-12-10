@@ -772,6 +772,16 @@ function toDraft() {
     const db = req.result;
     const tx = db.transaction('x', 'readwrite');
     tx.objectStore('x').put(ready.map((o) => o.blob), 'photos');
+    // 採寸の物差し用に、白抜き前の写真を1枚だけ添える（床の板目＝1枚15cmで Mac が測る。出品の写真には入らない。
+    // 2026-12-10 ユーザー「白抜き前のデータも正面の撮った画像だけでも残しておけばいいかも」）。1枚目の中で最初の白抜き済みの写真
+    let ref = null;
+    try {
+      for (const id of String(ready[0].ids || '').split(',')) {
+        const it = state.items[Number(id)];
+        if (it && it.orig && it.orig.src) { ref = it.orig.src; break; }
+      }
+    } catch (e) { ref = null; }
+    if (ref) tx.objectStore('x').put(ref, 'ref'); else tx.objectStore('x').delete('ref');
     tx.oncomplete = () => { db.close(); location.href = 'shitagaki/'; };
     tx.onerror = () => setStatus('下書きの画面へ渡せませんでした。もう一度押してください');
   };
