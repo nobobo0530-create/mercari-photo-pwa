@@ -1808,6 +1808,46 @@ async function thumbOf(blob) {
 }
 
 // 前回の続きを出す。出せたら true
+// 最初の画面（2026-12-10 ユーザー「開いて、これはテンション上がらないよね」）：大きな「下書きをつくる」と、さいきんの下書き（売る写真つき）
+function buildHome() {
+  const em = els.empty;
+  if (!em || em.querySelector('.home')) return;
+  const big = em.querySelector('.bigpick');
+  if (big) big.innerHTML = '<span class="hico" aria-hidden="true">📷</span><span class="hsm">写真ライブラリから選んで</span><span class="hbig">下書きをつくる</span><span class="hnote">何枚でもOK・10枚に収めます</span>';
+  const home = document.createElement('div');
+  home.className = 'home';
+  home.innerHTML = '<p class="hstat" hidden></p><div class="hrecent" hidden><div class="hrh"><b>さいきんの下書き</b><a href="shitagaki/#jobs">すべて見る ›</a></div><div class="hgrid"></div></div>';
+  const link = em.querySelector('.seedrafts');
+  if (link) link.before(home); else em.appendChild(home);
+  homeLoad(home, link);
+}
+async function homeLoad(home, link) {
+  if (!wbKey()) return;
+  let j;
+  try { j = await wbApi('GET'); } catch (e) { return; }
+  const jobs = (j.jobs || []).filter((x) => x.status !== 'cancelled');
+  const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const day = (d) => { const t = new Date(d); return t.getFullYear() + '-' + t.getMonth() + '-' + t.getDate(); };
+  const today = day(Date.now());
+  const nToday = jobs.filter((x) => x.createdAt && day(x.createdAt) === today && x.status !== 'failed').length;
+  const busy = jobs.filter((x) => x.status === 'running' || x.status === 'waiting').length;
+  const st = home.querySelector('.hstat');
+  const parts = [];
+  if (nToday) parts.push(`今日は <b>${nToday}件</b> つくりました`);
+  if (busy) parts.push(`<span class="hbusy">いま ${busy}件 つくっています</span>`);
+  if (parts.length) { st.innerHTML = parts.join('・'); st.hidden = false; }
+  const list = jobs.slice(0, 6);
+  if (!list.length) return;
+  const lab = { waiting: ['順番待ち', 'w'], running: ['作成中', 'r'], done: ['できた', 'd'], failed: ['できず', 'f'] };
+  home.querySelector('.hgrid').innerHTML = list.map((x) => {
+    const r = x.result || {}, [tx, cl] = lab[x.status] || ['', ''];
+    const price = r.price || x.price;
+    const img = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(String(x.thumb || '')) ? `<img src="${x.thumb}" alt="">` : '<span class="hnoimg">📝</span>';
+    return `<a class="hcard" href="shitagaki/#jobs">${img}${tx ? `<span class="hchip ${cl}">${tx}</span>` : ''}${price ? `<span class="hprice">¥${Number(price).toLocaleString('ja-JP')}</span>` : ''}<span class="httl">${esc(r.title || r.item || x.memo || '')}</span></a>`;
+  }).join('');
+  home.querySelector('.hrecent').hidden = false;
+  if (link) link.hidden = true;
+}
 function sessUnhold() { if (sess.resumeHold) { sess.resumeHold = false; sess.hold--; } }
 // 前回の保存の時刻（無ければ 0）
 async function sessPeek() {
@@ -1961,6 +2001,7 @@ function init() {
   els.singlesPlus.addEventListener('click', () => stepSingles(1));
 
   buildReset();
+  try { buildHome(); } catch (e) { console.error('最初の画面', e); }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sessSaveNow(); });
   window.addEventListener('pagehide', () => { sessSaveNow(); });
   render();
