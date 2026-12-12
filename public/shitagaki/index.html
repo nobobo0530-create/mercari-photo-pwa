@@ -85,9 +85,12 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
 .pk small{color:var(--sub)}
 .inv{margin-top:8px;border:1.5px solid var(--line);border-radius:12px;padding:10px;display:flex;gap:10px;align-items:flex-start}
 .inv img{width:76px;height:76px;object-fit:cover;border-radius:8px;flex:none;background:var(--seg)}
-.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.pair{display:grid;grid-template-columns:1fr;gap:10px;margin-top:8px}
+#lb{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:99;display:flex;align-items:center;justify-content:center;padding:8px}
+#lb[hidden]{display:none}
+#lb img{max-width:100%;max-height:100%;object-fit:contain}
 .pair figure{margin:0;min-width:0}
-.pair img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:var(--seg);display:block}
+.pair img{width:100%;height:auto;max-height:80vh;object-fit:contain;border-radius:10px;background:var(--seg);display:block}
 .pair figcaption{font-size:12px;color:var(--sub);text-align:center;margin-top:3px;font-weight:700}
 .inv .ib{min-width:0;font-size:13px;line-height:1.55}
 .inv .ih{font-size:11.5px;font-weight:800;color:var(--sub);letter-spacing:.04em}
@@ -237,6 +240,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
 
 <div class="overlay" id="ov" hidden><div class="spinner"></div><div id="ovMsg">読み込み中…</div></div>
 
+<div id="lb" hidden><img alt=""></div>
 <script>
 (function(){
   'use strict';
@@ -555,6 +559,29 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
   // ---- 仕入れの選び直し（2026-12-07 ユーザー「違ってた場合に、他の仕入れの選択もできて」） ----
   var JOBS={}, pkJob=null, pkSeq=0, pkItems={}, pkTarget=null, pkBusy=false;
   function curLinked(x){ return x.linkedId||((x.pickState==='done'&&x.pick&&x.pick.itemId&&x.pick.itemId!=='none')?x.pick.itemId:''); }
+  function v0id(v,x,r){ var i=(v&&v.id)||x.itemId||(r&&r.itemId)||x.linkedId||''; return i==='none'?'':i; }
+  // 大きい写真（一覧とは別の行から、見える所の分だけ後から読む。2026-12-12 ユーザー「ぼやけている。大きく出して」）
+  var BIG={}, bigQ=[], bigBusy=false;
+  function bigSrc(x,k,small){ return BIG[x.id+k]||small; }
+  function bigAttr(x,k){ return (x.big&&x.big[k]&&!BIG[x.id+k])?' data-big="'+x.id+':'+k+'"':''; }
+  function bigFill(){
+    [].forEach.call($('jobs').querySelectorAll('img[data-big]'),function(im){ if(bigQ.indexOf(im.dataset.big)<0) bigQ.push(im.dataset.big); });
+    if(bigBusy) return; bigBusy=true;
+    (function next(){
+      var key=bigQ.shift(); if(!key){ bigBusy=false; return; }
+      var p=key.split(':');
+      if(BIG[p[0]+p[1]]){ next(); return; }
+      api('GET',null,'?big='+p[0]+'&k='+p[1]).then(function(j){
+        BIG[p[0]+p[1]]='data:image/jpeg;base64,'+j.data;
+        [].forEach.call($('jobs').querySelectorAll('img[data-big="'+key+'"]'),function(im){ im.src=BIG[p[0]+p[1]]; im.removeAttribute('data-big'); });
+      }).catch(function(){}).then(next);
+    })();
+  }
+  $('jobs').addEventListener('click',function(e){
+    var im=e.target; if(!im||im.tagName!=='IMG'||!im.closest('.pair')) return;
+    $('lb').firstChild.src=im.src; $('lb').hidden=false;
+  });
+  $('lb').onclick=function(){ $('lb').hidden=true; };
   function thumbOk(t){ return /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(String(t||'')); }
   function pkRow(c,cur){
     var line=[]; if(c.date) line.push(esc(c.date)); if(c.cost) line.push('仕入れ '+yen(c.cost)); if(c.status) line.push(esc(c.status));
@@ -661,17 +688,18 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
               '<button class="pk" data-p="'+x.id+'" data-i="none"><small>どれでもない（結びつけない）</small></button>';
           }
           else if(!r.item) h+='<div class="warnbox">仕入れが見つかりませんでした。管理番号は入れていません。</div>';
-          if(!r.inv&&thumbOk(x.thumb)) h+='<div class="pair"><figure><img src="'+x.thumb+'" alt=""><figcaption>売る写真</figcaption></figure></div>';
+          if(!r.inv&&thumbOk(x.thumb)) h+='<div class="pair"><figure><img src="'+bigSrc(x,'s',x.thumb)+'"'+bigAttr(x,'s')+' alt=""><figcaption>売る写真</figcaption></figure></div>';
           if(r.inv){
-            var v=r.inv, both=thumbOk(x.thumb)&&thumbOk(v.thumb);
+            var v=r.inv, invId=v0id(v,x,r), both=thumbOk(x.thumb)&&thumbOk(v.thumb);
             // 売る写真と仕入れの写真を大きく並べる（2026-12-10 ユーザー「販売する方の画像の一枚目も見せて。じゃないと紐付けができてるか確認できない」）
-            if(both) h+='<div class="pair"><figure><img src="'+x.thumb+'" alt=""><figcaption>売る写真</figcaption></figure><figure><img src="'+v.thumb+'" alt=""><figcaption>仕入れの写真</figcaption></figure></div>';
+            if(both) h+='<div class="pair"><figure><img src="'+bigSrc(x,'s',x.thumb)+'"'+bigAttr(x,'s')+' alt=""><figcaption>売る写真</figcaption></figure><figure><img src="'+bigSrc(x,'i',v.thumb)+'"'+bigAttr(x,'i')+' alt=""><figcaption>仕入れの写真</figcaption></figure></div>';
             h+='<div class="inv">'+(v.thumb&&!both?'<img src="'+v.thumb+'" alt="">':'')+'<div class="ib"><div class="ih">仕入れ（売上管理アプリ）</div><div class="in">'+esc(v.name)+'</div>'+
               '<div>'+esc(v.store)+(v.date?'・'+esc(v.date):'')+'</div>'+
               '<div>仕入れ値 '+yen(v.cost)+(v.itemCost&&v.ship?'（商品 '+yen(v.itemCost)+'＋送料 '+yen(v.ship)+'）':'')+(v.pay?'・'+esc(v.pay):'')+'</div>'+
               '<div>管理番号 <span class="mono">'+esc(v.mgmtNo)+'</span></div>'+
               '<div>出品日 '+esc(v.listDate)+'・'+esc(v.status)+(v.arrived?'・届いた':'')+'</div>'+
-              (v.url?'<div><a href="'+esc(v.url)+'" target="_blank" rel="noopener">仕入れた時の商品ページ</a></div>':'')+'</div></div>';
+              (v.url?'<div><a href="'+esc(v.url)+'" target="_blank" rel="noopener">仕入れた時の商品ページ</a></div>':'')+
+              (invId?'<div><a href="https://nobisyop.vercel.app/?item='+encodeURIComponent(invId)+'" target="_blank" rel="noopener">📱 売上管理アプリで開く</a></div>':'')+'</div></div>';
           }
           if(x.pickNote) h+='<div class="note">'+esc(x.pickNote)+'</div>';
           if(x.pickState!=='waiting') h+='<button class="link" data-r="'+x.id+'">仕入れを選び直す</button>';
@@ -690,6 +718,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       [].forEach.call($('jobs').querySelectorAll('[data-c]'),function(b){ b.onclick=function(){ b.disabled=true; api('POST',{action:'cancel',id:b.dataset.c}).then(load).catch(function(e){ msgBox(e.message); load(); }); }; });
       // 最初の画面の「作った下書き・結びつけの結果を見る」から来た時は、一覧まで下げる（2026-12-07）
       if(location.hash==='#jobs'&&!load.scrolled){ load.scrolled=true; try{ $('jobsCard').scrollIntoView({block:'start'}); }catch(e){} }
+      bigFill();
       goJob();
       clearTimeout(timer);
       if(jobs.some(function(x){return x.status==='waiting'||x.status==='running'||x.pickState==='waiting'})) timer=setTimeout(load,15000);
