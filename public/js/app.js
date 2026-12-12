@@ -1866,7 +1866,7 @@ async function homeLoad(home, link) {
     const r = x.result || {}, [tx, cl] = lab[x.status] || ['', ''];
     const price = r.price || x.price;
     const img = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(String(x.thumb || '')) ? `<img src="${x.thumb}" alt="">` : '<span class="hnoimg">📝</span>';
-    return `<a class="hcard" href="shitagaki/#jobs">${img}${tx ? `<span class="hchip ${cl}">${tx}</span>` : ''}${price ? `<span class="hprice">¥${Number(price).toLocaleString('ja-JP')}</span>` : ''}<span class="httl">${esc(r.title || r.item || x.memo || '')}</span></a>`;
+    return `<a class="hcard" href="shitagaki/${/^d[0-9a-z]{6,14}$/.test(String(x.id || '')) ? '#job-' + x.id : '#jobs'}">${img}${tx ? `<span class="hchip ${cl}">${tx}</span>` : ''}${price ? `<span class="hprice">¥${Number(price).toLocaleString('ja-JP')}</span>` : ''}<span class="httl">${esc(r.title || r.item || x.memo || '')}</span></a>`;
   }).join('');
   home.querySelector('.hrecent').hidden = false;
   if (link) link.hidden = true;
