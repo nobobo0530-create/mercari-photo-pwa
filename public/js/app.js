@@ -1863,7 +1863,9 @@ async function homeLoad(home, link) {
   if (!list.length) return;
   const lab = { waiting: ['順番待ち', 'w'], running: ['作成中', 'r'], done: ['できた', 'd'], failed: ['できず', 'f'] };
   home.querySelector('.hgrid').innerHTML = list.map((x) => {
-    const r = x.result || {}, [tx, cl] = lab[x.status] || ['', ''];
+    // 仕入れの選び直し中・写真の入れ替え中は「編集中」（2026-12-12 ユーザー「できた、じゃなくて編集中にしても」）
+    const editing = x.status === 'done' && (x.pickState === 'waiting' || jobs.some((y) => y.replaceOf === x.id && (y.status === 'waiting' || y.status === 'running')));
+    const r = x.result || {}, [tx, cl] = editing ? ['編集中', 'r'] : (lab[x.status] || ['', '']);
     const price = r.price || x.price;
     const img = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(String(x.thumb || '')) ? `<img src="${x.thumb}" alt="">` : '<span class="hnoimg">📝</span>';
     return `<a class="hcard" href="shitagaki/${/^d[0-9a-z]{6,14}$/.test(String(x.id || '')) ? '#job-' + x.id : '#jobs'}">${img}${tx ? `<span class="hchip ${cl}">${tx}</span>` : ''}${price ? `<span class="hprice">¥${Number(price).toLocaleString('ja-JP')}</span>` : ''}<span class="httl">${esc(r.title || r.item || x.memo || '')}</span></a>`;
