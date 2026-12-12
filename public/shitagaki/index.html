@@ -707,6 +707,8 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
           if(!x.replaceOf) h+='<button class="repbtn" data-rep="'+x.id+'">📷 写真を入れ替える（白抜きし直す）</button>';
         }
         if(x.note) h+='<div class="note">'+esc(x.note)+'</div>';
+        if(x.status==='failed'&&x.photosKept&&!x.photosGone) h+='<button class="repbtn" data-retry="'+x.id+'">🔄 やり直す（写真はそのまま）</button>';
+        else if(x.status==='failed'&&!x.replaceOf) h+='<div class="hint">写真がもう無いので、写真を選び直して送ってください。</div>';
         return h+'</div>';
       }).join('');
       [].forEach.call($('jobs').querySelectorAll('[data-p]'),function(b){ b.onclick=function(){ b.disabled=true; api('POST',{action:'pick',id:b.dataset.p,itemId:b.dataset.i}).then(load).catch(function(e){ msgBox(e.message); load(); }); }; });
@@ -718,6 +720,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       [].forEach.call($('jobs').querySelectorAll('[data-c]'),function(b){ b.onclick=function(){ b.disabled=true; api('POST',{action:'cancel',id:b.dataset.c}).then(load).catch(function(e){ msgBox(e.message); load(); }); }; });
       // 最初の画面の「作った下書き・結びつけの結果を見る」から来た時は、一覧まで下げる（2026-12-07）
       if(location.hash==='#jobs'&&!load.scrolled){ load.scrolled=true; try{ $('jobsCard').scrollIntoView({block:'start'}); }catch(e){} }
+      [].forEach.call($('jobs').querySelectorAll('[data-retry]'),function(b){ b.onclick=function(){ b.disabled=true; api('POST',{action:'retry',id:b.dataset.retry}).then(function(){ load(); }).catch(function(e){ msgBox(e.message); load(); }); }; });
       bigFill();
       goJob();
       clearTimeout(timer);
