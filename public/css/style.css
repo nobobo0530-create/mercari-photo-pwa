@@ -290,3 +290,32 @@ body:has(#empty:not([hidden])) .bar { display: none; }
 .repban b { display: block; color: var(--accent); font-size: 15px; }
 .repban .rpt { font-weight: 700; }
 .repban button { display: block; margin-top: 8px; padding: 6px 14px; font-size: 13px; }
+
+/* 使いやすさの直し（2026-12-13） */
+/* 写真を上へ：色味の列だけ残し、ほかは折りたたみの中（app.js の buildCompact が組み替える） */
+.controls details.more { border-top: 1px solid var(--line); padding-top: 4px; }
+.more > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 42px; font-size: 14px; font-weight: 700; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary::after { content: '開く ▼'; flex: none; color: var(--accent); font-size: 13px; }
+.more[open] > summary::after { content: '閉じる ▲'; }
+.morebody { display: grid; gap: 12px; padding-top: 8px; }
+.status.sronly { position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.summary { margin-bottom: 8px; }
+/* 写真を選んでいる間は、下のバーを操作だけにする（保存ボタン2つは、選ぶのをやめると戻る） */
+body.has-actions .bar > button { display: none; }
+body.has-actions .actions { margin-bottom: 0; }
+body.has-actions { padding-bottom: calc(230px + var(--safe-b)); }
+/* 押しやすい大きさに */
+.split button { width: 40px; height: 38px; font-size: 18px; }
+.splitsel { min-height: 38px; padding: 4px 10px; }
+.dirseg button { height: 38px; padding: 0 13px; }
+.tilesplit .split button { width: 38px; height: 36px; }
+.tilesplit .splitsel { min-height: 36px; min-width: 56px; padding: 3px 6px; font-size: 13px; }
+button.check::before { content: ''; position: absolute; inset: -7px; }
+.ratsl input[type=range] { min-height: 30px; margin: 0; }
+.wbmini { min-height: 38px; }
+.arow .wbmini { min-height: 34px; }
+/* 右上の○（z-index 2）が下のバーの上に透けて出て、バーのボタンの上でも押せてしまっていたので、バーを上に */
+.bar { z-index: 10; }
+/* 白抜きの見比べ：左（元）も右と同じく全体を出す（切り方がそろう） */
+.wbrow > img { object-fit: contain; background: #fff; }

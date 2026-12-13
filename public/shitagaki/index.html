@@ -49,14 +49,17 @@ main{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
 .pick{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;min-height:64px;border:2px dashed var(--acc);border-radius:14px;background:var(--soft);color:var(--acc);font-size:15px;font-weight:800}
 .pick small{font-size:11.5px;font-weight:600;opacity:.85}
 .pick:disabled{opacity:.4}
-.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 8px;margin-top:12px}
+.pc{min-width:0}
 .ph{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:var(--seg)}
 .ph img{width:100%;height:100%;object-fit:cover;display:block}
 .ph .n{position:absolute;left:4px;top:4px;min-width:20px;height:20px;border-radius:10px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 5px}
 .ph .n.first{background:var(--acc)}
 .ph .ed{position:absolute;right:4px;top:4px;font-size:10.5px;font-weight:800;color:#fff;background:rgba(0,0,0,.6);border-radius:8px;padding:2px 5px}
-.ph .x,.ph .l{position:absolute;bottom:4px;width:28px;height:28px;border-radius:14px;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:14px;font-weight:800;display:flex;align-items:center;justify-content:center}
-.ph .x{right:4px}.ph .l{left:4px}
+/* 「←前へ」「×外す」は写真の下に置く（写真に重ねない。2026-12-13） */
+.pbt{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px}
+.pbt button{min-height:36px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;font-size:12px;font-weight:800;padding:0;white-space:nowrap}
+.pbt button:disabled{opacity:.35}
 .ph .tap{position:absolute;inset:0;border:0;background:transparent}
 label.f{display:block;font-size:13px;font-weight:800;color:var(--sub);margin:12px 0 6px}
 input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);font-size:16px}
@@ -65,7 +68,14 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
 .go:disabled{background:var(--seg);color:var(--faint);box-shadow:none}
 .go.sec{background:var(--card);color:var(--ink);border:1.5px solid var(--line);box-shadow:none;min-height:48px;font-size:15px}
 /* 1件ずつ枠で区切る（2026-12-10 ユーザー「出来上がったやつの一つ一つの区切りがわかりづらい」） */
-.job{background:var(--bg);border:1.5px solid var(--line);border-radius:14px;padding:12px 14px;margin:0 0 14px}
+.job{background:var(--bg);border:1.5px solid var(--line);border-radius:14px;padding:12px 10px;margin:0 0 14px}
+/* 見比べの写真を広く（枠の余白を減らす。2026-12-13） */
+#jobs{margin-left:-8px;margin-right:-8px}
+.jmini{display:flex;gap:10px;align-items:center;margin-top:8px}
+.jmini img{width:64px;height:64px;object-fit:cover;border-radius:8px;flex:none;background:var(--seg)}
+.jmini .jp{min-width:0;font-size:13px;line-height:1.5;font-weight:700}
+#priceMsg{margin-top:6px;font-weight:700}
+#priceMsg.bad{color:var(--red);font-weight:800}
 .job{scroll-margin-top:84px;transition:border-color .3s,box-shadow .3s}
 .job.flash{border-color:var(--acc);box-shadow:0 0 0 4px color-mix(in srgb,var(--acc) 25%,transparent)}
 .job:last-child{margin-bottom:0}
@@ -85,7 +95,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
 .pk small{color:var(--sub)}
 .inv{margin-top:8px;border:1.5px solid var(--line);border-radius:12px;padding:10px;display:flex;gap:10px;align-items:flex-start}
 .inv img{width:76px;height:76px;object-fit:cover;border-radius:8px;flex:none;background:var(--seg)}
-.pair{display:grid;grid-template-columns:1fr;gap:10px;margin-top:8px}
+.pair{display:grid;grid-template-columns:1fr;gap:10px;margin:8px -10px 0}
 #lb{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:99;display:flex;align-items:center;justify-content:center;padding:8px}
 #lb[hidden]{display:none}
 #lb img{max-width:100%;max-height:100%;object-fit:contain}
@@ -165,7 +175,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     <input type="file" id="file" accept="image/*" multiple hidden>
     <input type="file" id="fileSplit" accept="image/*" multiple hidden>
     <div class="grid" id="grid"></div>
-    <p class="hint" id="pickHint">写真をタップすると、明るさ・色味を整えられます。1枚目が表紙です。「←」で前へ動かせます（最大10枚）。</p>
+    <p class="hint" id="pickHint">写真をタップすると、明るさ・色味を整えられます。1枚目が表紙です。「←前へ」で前へ動かせます（最大10枚）。</p>
   </section>
   <section class="card">
     <div class="sh"><span class="no">2</span>分かれば（入れなくても大丈夫）</div>
@@ -176,6 +186,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     <input class="t" id="memo" placeholder="例：ミンク 黒 13号 / COACH ショルダー" autocomplete="off">
     <label class="f" for="price">値段（空なら売上管理アプリの値段）</label>
     <input class="t" id="price" inputmode="numeric" placeholder="例：29800" autocomplete="off">
+    <p class="hint" id="priceMsg" aria-live="polite"></p>
     <p class="hint">送ると、Mac が在庫からこの商品を探して管理番号を結びつけ、売上管理アプリの出品文とタイトルを入れて、メルカリの<b>下書き</b>に保存します（出品はしません）。</p>
     </div>
   </section>
@@ -271,6 +282,26 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
   }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]}); }
   function yen(n){ return '¥'+Number(n||0).toLocaleString('ja-JP'); }
+  // 値段の欄を読む（2026-12-13）。欄の下の表示・ボタンの文字・送る中身は、ぜんぶこの関数の同じ結果を使う。
+  // 全角の数字は半角に直す。カンマ・¥・円・空白は外す。ほかの文字（小数点・「万」・マイナスなど）が残ったら送らない。
+  // 空欄と 0 は「値段なし」（売上管理アプリの値段を使う）。300円未満と 9,999,999円超は送らない。
+  // 戻り値 { ok, value, msg }。ok が false の時は送らずに msg を出す
+  var PRICE_MIN=300, PRICE_MAX=9999999;
+  function readPrice(raw){
+    var s=String(raw==null?'':raw).replace(/[０-９]/g,function(c){ return String.fromCharCode(c.charCodeAt(0)-0xFEE0); }).replace(/[,，、\s¥￥円]/g,'');
+    if(s==='') return {ok:true,value:0,msg:'値段は入れません（アプリの値段を使います）'};
+    if(!/^[0-9]+$/.test(s)) return {ok:false,value:0,msg:'値段は数字だけで入れてください'};
+    var v=Number(s);
+    if(v===0) return {ok:true,value:0,msg:'値段は入れません（アプリの値段を使います）'};
+    if(v<PRICE_MIN) return {ok:false,value:0,msg:'値段は300円以上で入れてください'};
+    if(!(v<=PRICE_MAX)) return {ok:false,value:0,msg:'値段は9,999,999円までで入れてください'};
+    return {ok:true,value:v,msg:yen(v)+' で送ります'};
+  }
+  function drawPrice(){
+    var el=$('priceMsg'); if(!el) return;
+    var pr=readPrice($('price').value);
+    el.textContent=pr.msg; el.className='hint'+(pr.ok?'':' bad');
+  }
   function ld(on,msg){ $('ov').hidden=!on; if(msg) $('ovMsg').textContent=msg; }
   function msgBox(t){ $('bellMsg').textContent=t; $('bellMsg').hidden=!t; if(t) window.scrollTo(0,0); }
   function nextFrame(){ return new Promise(function(r){ requestAnimationFrame(function(){ setTimeout(r,0); }); }); }
@@ -324,22 +355,33 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
   var tray=[]; // {base:canvas, adj:{b,c,s,t}, rot, thumb:dataURL}
   var busy=false;
   function refreshThumb(it){ it.thumb=render(it,360).toDataURL('image/jpeg',0.8); }
+  var sentAt=0;
   function draw(){
+    // 送っている間は、並べ替え・外す・色味・追加を止める（途中で動かすと、同じ写真が2回入って1枚抜けた。2026-12-13）
+    var dis=busy?' disabled':'';
     $('grid').innerHTML=tray.map(function(p,i){
-      return '<div class="ph"><img src="'+p.thumb+'" alt=""><button class="tap" data-e="'+i+'" aria-label="色味を整える"></button><span class="n'+(i===0?' first':'')+'">'+(i===0?'表紙':(i+1))+'</span>'+
-        (!isZero(p.adj)||p.rot?'<span class="ed">調整済</span>':'')+
-        (i>0?'<button class="l" data-l="'+i+'" aria-label="前へ">←</button>':'')+'<button class="x" data-x="'+i+'" aria-label="外す">×</button></div>';
+      return '<div class="pc"><div class="ph"><img src="'+p.thumb+'" alt=""><button class="tap" data-e="'+i+'" aria-label="色味を整える"'+dis+'></button><span class="n'+(i===0?' first':'')+'">'+(i===0?'表紙':(i+1))+'</span>'+
+        (!isZero(p.adj)||p.rot?'<span class="ed">調整済</span>':'')+'</div><div class="pbt">'+
+        (i>0?'<button class="l" data-l="'+i+'" aria-label="'+(i+1)+'枚目を前へ動かす"'+dis+'>←前へ</button>':'<span></span>')+'<button class="x" data-x="'+i+'" aria-label="'+(i+1)+'枚目を外す"'+dis+'>×外す</button></div></div>';
     }).join('');
-    [].forEach.call($('grid').querySelectorAll('[data-x]'),function(b){ b.onclick=function(){ tray.splice(+b.dataset.x,1); draw(); }; });
-    [].forEach.call($('grid').querySelectorAll('[data-l]'),function(b){ b.onclick=function(){ var i=+b.dataset.l, t=tray[i]; tray[i]=tray[i-1]; tray[i-1]=t; draw(); }; });
-    [].forEach.call($('grid').querySelectorAll('[data-e]'),function(b){ b.onclick=function(){ openAdj(+b.dataset.e); }; });
+    [].forEach.call($('grid').querySelectorAll('[data-x]'),function(b){ b.onclick=function(){ if(busy) return; tray.splice(+b.dataset.x,1); draw(); }; });
+    [].forEach.call($('grid').querySelectorAll('[data-l]'),function(b){ b.onclick=function(){ if(busy) return; var i=+b.dataset.l, t=tray[i]; tray[i]=tray[i-1]; tray[i-1]=t; draw(); }; });
+    [].forEach.call($('grid').querySelectorAll('[data-e]'),function(b){ b.onclick=function(){ if(busy) return; openAdj(+b.dataset.e); }; });
     var full=tray.length>=MAX;
     $('cnt').textContent=tray.length+'/'+MAX+'枚';
-    $('pickBtn').disabled=full; $('splitBtn').disabled=full;
+    $('pickBtn').disabled=full||busy; $('splitBtn').disabled=full||busy;
+    ['memo','price','mNew','mRep'].forEach(function(id){ if($(id)) $(id).disabled=busy; });
+    drawGo();
+  }
+  // 下のボタンの文字。値段は readPrice の結果（欄の下の表示・送る中身と同じ物）
+  function drawGo(){
     if(!busy){
       if(repMode){ $('go').disabled=!tray.length||!repTarget; $('go').textContent=!tray.length?'写真を選んでください':!repTarget?'入れ替える下書きを選んでください':('この下書きの写真を入れ替える（'+tray.length+'枚）'); }
-      else { $('go').disabled=!tray.length; $('go').textContent=tray.length?('下書きを作る（'+tray.length+'枚）'):'写真を選んでください'; }
+      else { var pr=readPrice($('price').value); $('go').disabled=!tray.length; $('go').textContent=tray.length?('下書きを作る（'+tray.length+'枚'+(pr.ok&&pr.value?'・'+yen(pr.value):'')+'）'):'写真を選んでください'; }
     }
+    // 送る写真が無い時は、下のバーを出さない（一覧を見るだけの時に場所を取っていた）。送った直後の「受け付けました」と「次の写真を選ぶ」は出す
+    var nb=$('nextBox');
+    $('bar').hidden=!tray.length&&!busy&&!(nb&&!nb.hidden)&&Date.now()-sentAt>2400;
   }
   // ---- 前の下書きの写真を入れ替える（2026-12-10）----
   var repMode=false, repTarget='';
@@ -358,14 +400,16 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       var im=/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(String(x.thumb||''))?'<img src="'+x.thumb+'" alt="">':'<div class="noi">📝</div>';
       return '<button type="button" class="rp'+(x.id===repTarget?' on':'')+'" data-rp="'+esc(x.id)+'">'+im+'<span>'+esc(t)+'</span></button>';
     }).join(''):'<p class="hint">入れ替えられる下書きがまだありません。</p>';
-    [].forEach.call($('repList').querySelectorAll('[data-rp]'),function(b){ b.onclick=function(){ repTarget=b.dataset.rp; drawRep(); draw(); }; });
+    [].forEach.call($('repList').querySelectorAll('[data-rp]'),function(b){ b.onclick=function(){ if(busy) return; repTarget=b.dataset.rp; drawRep(); draw(); }; });
   }
   function repSaved(){ try{ var v=JSON.parse(localStorage.getItem('shitagakiRep')||'null'); if(v&&v.id&&Date.now()-v.at<2*3600*1000) return v.id; }catch(e){} return ''; }
   function repForget(){ try{ localStorage.removeItem('shitagakiRep'); }catch(e){} }
   $('mNew').onclick=function(){ repForget(); setMode(false); };
   $('mRep').onclick=function(){ setMode(true); };
-  $('pickBtn').onclick=function(){ $('file').value=''; $('file').click(); };
+  $('pickBtn').onclick=function(){ if(busy) return; $('file').value=''; $('file').click(); };
+  $('price').addEventListener('input',function(){ drawPrice(); drawGo(); });
   $('file').onchange=function(){
+    if(busy) return;
     var fs=[].slice.call($('file').files||[]).slice(0,Math.max(0,MAX-tray.length));
     if(!fs.length) return;
     ld(true,'写真を読み込んでいます…');
@@ -395,7 +439,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     $('sSplit').hidden=false; document.body.style.overflow='hidden';
   }
   function closeSplit(){ cells=[]; $('sSplit').hidden=true; document.body.style.overflow=''; }
-  $('splitBtn').onclick=openSplit;
+  $('splitBtn').onclick=function(){ if(busy) return; openSplit(); };
   $('spBack').onclick=function(){ if(!$('spEdit').hidden){ $('spEdit').hidden=true; $('spChoose').hidden=false; $('spDone').hidden=true; $('spTitle').textContent='何分割にしますか？'; } else closeSplit(); };
   $('spPick').onclick=$('spRepick').onclick=function(){ $('fileSplit').value=''; $('fileSplit').click(); };
   $('fileSplit').onchange=function(){
@@ -534,19 +578,30 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
   }
   $('go').onclick=function(){
     if(busy||!tray.length) return;
-    busy=true; $('go').disabled=true;
+    // 値段・メモ・入れ替え先は、押した時の物を使う（送っている間は欄も止める）。値段が読めない時は送らない
+    var rep=repMode, target=repTarget;
+    var pr=rep?{ok:true,value:0}:readPrice($('price').value);
+    if(!pr.ok){
+      drawPrice();
+      $('bellMsg').textContent=pr.msg+'（値段の欄を直してから、もう一度押してください）'; $('bellMsg').hidden=false;
+      try{ $('price').scrollIntoView({block:'center'}); }catch(e){}
+      return;
+    }
+    var memo=rep?'':$('memo').value.trim();
+    msgBox('');   // 前の知らせ（値段の直しなど）を消す
+    busy=true; $('go').disabled=true; draw();
     var rid='d'+Date.now().toString(36), n=tray.length, i=0, hasRef=false;
     var next=function(){ if(i>=n) return Promise.resolve(); $('go').textContent='写真を送っています '+(i+1)+'/'+n+'…'; return sendOne(rid,i).then(function(){ i++; return next(); }); };
     next().then(function(){ return sendRef(rid).then(function(ok){ hasRef=ok; }); }).then(function(){
       $('go').textContent='受け付けています…';
       var th=''; try{ var c=render(tray[0],200); th=c.toDataURL('image/jpeg',0.6); if(th.length>20000) th=''; }catch(e){}
-      var body={action:'submit',rid:rid,count:n,memo:repMode?'':$('memo').value.trim(),price:repMode?0:(Number(String($('price').value).replace(/[^\d]/g,''))||0),thumb:th};
-      if(repMode&&repTarget) body.replaceOf=repTarget;
+      var body={action:'submit',rid:rid,count:n,memo:memo,price:pr.value,thumb:th};
+      if(rep&&target) body.replaceOf=target;
       if(hasRef) body.ref=1;
       return api('POST',body);
     }).then(function(){
       tray=[]; refBlob=null; $('memo').value=''; $('price').value=''; repForget(); setMode(false);
-      busy=false; draw(); $('go').textContent='✅ 受け付けました'; setTimeout(draw,2500);
+      busy=false; sentAt=Date.now(); drawPrice(); draw(); $('go').textContent='✅ 受け付けました'; setTimeout(draw,2500);
       // 続けて次の下書きの写真を選べるように（前のが終わるのを待たなくてよい。Mac が順番に作る）
       if($('nextBox')) $('nextBox').hidden=false;
       load();
@@ -620,9 +675,9 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     var c=id==='none'?null:pkItems[id]; if(id!=='none'&&!c) return;
     pkTarget=id;
     var hasOld=!!(pkJob&&(curLinked(pkJob)||(pkJob.result&&pkJob.result.linked)));
-    $('pkAt').innerHTML=(c?'<b>'+esc(c.name)+'</b><br>'+[c.date?esc(c.date):'',c.cost?'仕入れ '+yen(c.cost):'',c.status?esc(c.status):''].filter(Boolean).join('・')+(c.mgmtNo?'<br>管理番号 <span class="mono">'+esc(c.mgmtNo)+'</span>':'')+'<br>この仕入れに結びつけ直しますか？':'結びつけを外しますか？')+
+    $('pkAt').innerHTML=(c?'<b>'+esc(c.name)+'</b><br>'+[c.date?esc(c.date):'',c.cost?'仕入れ '+yen(c.cost):'',c.status?esc(c.status):''].filter(Boolean).join('・')+(c.mgmtNo?'<br>管理番号 <span class="mono">'+esc(c.mgmtNo)+'</span>':'')+'<br>'+(hasOld?'この仕入れに結びつけ直しますか？':'この仕入れに結びつけますか？'):(hasOld?'結びつけを外しますか？':'「どれでもない」にしますか？（仕入れには結びつけません）'))+
       '<br><small style="color:var(--sub)">'+(hasOld?'今の結びつけは元に戻します。':'')+(c?'新しい仕入れに管理番号をつけ、メルカリの下書きの説明文も書き直します（数分かかります）。':'下書きの説明文はそのままです。')+'</small>';
-    $('pkYes').textContent=c?'はい、結びつけ直す':'はい、外す'; $('pkYes').disabled=false;
+    $('pkYes').textContent=c?(hasOld?'はい、結びつけ直す':'はい、結びつける'):(hasOld?'はい、外す':'はい、結びつけない'); $('pkYes').disabled=false;
     $('pkAsk').hidden=false;
   }
   function pkSend(){
@@ -639,7 +694,8 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
   $('pkYes').onclick=pkSend;
 
   // ---- 作った下書きの一覧 ----
-  var ST={waiting:'待ち',running:'作成中',done:'下書きに保存',failed:'うまくいかず',cancelled:'取り消し'};
+  // 状態の言葉は、下書き作成アプリの最初の画面（さいきんの下書き）と同じにする（2026-12-13）
+  var ST={waiting:'順番待ち',running:'作成中',done:'できた',failed:'できず',cancelled:'取り消し'};
   function when(s){ if(!s) return ''; var d=new Date(s); return (d.getMonth()+1)+'/'+d.getDate()+' '+d.getHours()+':'+String(d.getMinutes()).padStart(2,'0'); }
   var timer=null;
   // 通知を押した時は、その下書きのカードまで下げて光らせる（2026-12-10 ユーザー「下書きに保存の通知をタッチしたら、その商品の、この画面に飛ぶようにして」）。
@@ -660,8 +716,15 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       if(!jobs.length){ $('jobs').innerHTML='<div class="empty">まだありません。写真を選んで送ると、ここに出ます。</div>'; }
       else $('jobs').innerHTML=jobs.slice(0,15).map(function(x){
         var r=x.result||{};
-        var h='<div class="job" id="job-'+x.id+'"><div class="jh"><span class="st '+x.status+'">'+(ST[x.status]||x.status)+'</span><span class="when">'+when(x.createdAt)+'・写真'+x.count+'枚'+(x.memo?'・'+esc(x.memo):'')+'</span></div>'+
+        // 仕入れの選び直し中・写真の入れ替え中は「編集中」
+        var editing=x.status==='done'&&(x.pickState==='waiting'||jobs.some(function(y){ return y.replaceOf===x.id&&(y.status==='waiting'||y.status==='running'); }));
+        var h='<div class="job" id="job-'+x.id+'"><div class="jh"><span class="st '+(editing?'running':x.status)+'">'+(editing?'編集中':(ST[x.status]||x.status))+'</span><span class="when">'+when(x.createdAt)+'・写真'+x.count+'枚'+(x.memo?'・'+esc(x.memo):'')+'</span></div>'+
           (x.replaceOf?'<div class="repl">📷 写真の入れ替え：'+esc(x.replaceTitle||'前の下書き')+'</div>':'');
+        // できる前のカードにも、売る写真と入れた値段を出す（どの品の依頼か・値段の打ちまちがいが、待っている間に分かるように。2026-12-13）
+        if(x.status!=='done'&&x.status!=='cancelled'){
+          var pl=x.replaceOf?'':(x.price?'入れた値段 '+yen(x.price):'値段は入れていません（アプリの値段を使います）');
+          if(thumbOk(x.thumb)||pl) h+='<div class="jmini">'+(thumbOk(x.thumb)?'<img src="'+x.thumb+'" alt="">':'')+(pl?'<div class="jp">'+pl+'</div>':'')+'</div>';
+        }
         if(x.status==='waiting'){
           // 順番待ち（2026-12-09 ユーザー「待ちの間に次の下書きを作って、今のやつが終わったら次のを」）。前に何件あるかを出す
           var ahead=jobs.filter(function(y){ return y!==x&&(y.status==='running'||(y.status==='waiting'&&y.createdAt<x.createdAt)); }).length;
@@ -680,11 +743,12 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
           if(r.dup) h+='<div class="dupbox">⚠️ 二重出品のおそれ：'+esc(r.dup)+(r.dupUrl?'<br><a href="'+esc(r.dupUrl)+'" target="_blank" rel="noopener">相手の出品を見る</a>':'')+'</div>';
           else if(r.dupChecked) h+='<div class="okline">✓ '+esc(r.dupChecked)+'</div>';
           if(x.pickState==='waiting') h+='<div class="warnbox">Mac が結びつけ直しています…（数分）。終わると、下書きの説明文も新しい管理番号になります。</div>';
-          else if(r.sure&&r.linked) h+='<div class="okline">✓ 仕入れに結びつけて、出品済みにしました</div>';
+          else if(r.sure&&r.linked) h+='<div class="okline">✓ 仕入れに結びつけて、在庫を「出品中」にしました</div>';
           else if(x.pickState==='done'&&x.pick&&x.pick.itemId==='none') h+='<div class="warnbox">仕入れには結びつけていません（どれでもない を選びました）。</div>';
           else if(cs.length){
             h+='<div class="warnbox">どの仕入れか決めきれませんでした。当てはまる物を押してください。</div>'+
-              cs.map(function(c){ return '<button class="pk" data-p="'+x.id+'" data-i="'+esc(c.id)+'">'+esc(c.name)+'<br><small>仕入れ '+yen(c.cost)+(c.date?'・'+esc(c.date):'')+'</small></button>'; }).join('')+
+              // 仕入れ値が入っていない（0）候補には「仕入れ ¥0」と出さない（2026-12-13）
+              cs.map(function(c){ var sub=[]; if(c.cost) sub.push('仕入れ '+yen(c.cost)); if(c.date) sub.push(esc(c.date)); return '<button class="pk" data-p="'+x.id+'" data-i="'+esc(c.id)+'">'+esc(c.name)+(sub.length?'<br><small>'+sub.join('・')+'</small>':'')+'</button>'; }).join('')+
               '<button class="pk" data-p="'+x.id+'" data-i="none"><small>どれでもない（結びつけない）</small></button>';
           }
           else if(!r.item) h+='<div class="warnbox">仕入れが見つかりませんでした。管理番号は入れていません。</div>';
@@ -695,7 +759,8 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
             if(both) h+='<div class="pair"><figure><img src="'+bigSrc(x,'s',x.thumb)+'"'+bigAttr(x,'s')+' alt=""><figcaption>売る写真</figcaption></figure><figure><img src="'+bigSrc(x,'i',v.thumb)+'"'+bigAttr(x,'i')+' alt=""><figcaption>仕入れの写真</figcaption></figure></div>';
             h+='<div class="inv">'+(v.thumb&&!both?'<img src="'+v.thumb+'" alt="">':'')+'<div class="ib"><div class="ih">仕入れ（売上管理アプリ）</div><div class="in">'+esc(v.name)+'</div>'+
               '<div>'+esc(v.store)+(v.date?'・'+esc(v.date):'')+'</div>'+
-              '<div>仕入れ値 '+yen(v.cost)+(v.itemCost&&v.ship?'（商品 '+yen(v.itemCost)+'＋送料 '+yen(v.ship)+'）':'')+(v.pay?'・'+esc(v.pay):'')+'</div>'+
+              // 内訳は「商品＋送料＝仕入れ値」と足して合う時だけ出す（クーポンのある仕入れは合わないので、仕入れ値だけ。2026-12-13）
+              '<div>仕入れ値 '+yen(v.cost)+(v.itemCost&&v.ship&&v.itemCost+v.ship===v.cost?'（商品 '+yen(v.itemCost)+'＋送料 '+yen(v.ship)+'）':'')+(v.pay?'・'+esc(v.pay):'')+'</div>'+
               '<div>管理番号 <span class="mono">'+esc(v.mgmtNo)+'</span></div>'+
               '<div>出品日 '+esc(v.listDate)+'・'+esc(v.status)+(v.arrived?'・届いた':'')+'</div>'+
               (v.url?'<div><a href="'+esc(v.url)+'" target="_blank" rel="noopener">仕入れた時の商品ページ</a></div>':'')+
@@ -711,7 +776,8 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
         else if(x.status==='failed'&&!x.replaceOf) h+='<div class="hint">写真がもう無いので、写真を選び直して送ってください。</div>';
         return h+'</div>';
       }).join('');
-      [].forEach.call($('jobs').querySelectorAll('[data-p]'),function(b){ b.onclick=function(){ b.disabled=true; api('POST',{action:'pick',id:b.dataset.p,itemId:b.dataset.i}).then(load).catch(function(e){ msgBox(e.message); load(); }); }; });
+      // 候補を押した時も、選び直しと同じ確かめ（はい／やめる）を通してから送る（前は1回押すとすぐ結びつけが始まった。2026-12-13）
+      [].forEach.call($('jobs').querySelectorAll('[data-p]'),function(b){ b.onclick=function(){ openPick(b.dataset.p); pkAsk(b.dataset.i); }; });
       [].forEach.call($('jobs').querySelectorAll('[data-r]'),function(b){ b.onclick=function(){ openPick(b.dataset.r); }; });
       [].forEach.call($('jobs').querySelectorAll('[data-rep]'),function(b){ b.onclick=function(){
         try{ localStorage.setItem('shitagakiRep',JSON.stringify({id:b.dataset.rep,at:Date.now()})); }catch(e){}
@@ -729,7 +795,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
   }
   $('reload').onclick=load;
   document.addEventListener('visibilitychange',function(){ if(!document.hidden) load(); });
-  load(); draw();
+  load(); draw(); drawPrice();
   if(repSaved()){ repTarget=repSaved(); setMode(true); repTarget=repSaved(); drawRep(); draw(); }
   // メルカリ写真の仕上がり写真を受け取る（IndexedDB 'draftHandoff'）。受け取ったら箱から消す
   try{
@@ -743,11 +809,12 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
         var blobs=(g.result||[]).slice(0,MAX); st.delete('photos');
         if(!blobs.length){ db.close(); return; }
         ld(true,'写真を受け取っています…');
-        var k=0;
+        var k=0, bad=0;
         (function next(){
-          if(k>=blobs.length){ ld(false); draw(); db.close(); return; }
+          // 開けなかった写真は黙って飛ばさず、枚数を知らせる（2026-12-13）
+          if(k>=blobs.length){ ld(false); draw(); db.close(); if(bad) msgBox('写真'+bad+'枚が開けませんでした。戻って選び直してください。'); return; }
           loadBitmap(blobs[k]).then(function(b){ var it={base:toBase(b),adj:Object.assign({},ZERO),rot:0}; if(b.close) b.close(); refreshThumb(it); if(tray.length<MAX) tray.push(it); })
-            .catch(function(){}).then(function(){ k++; next(); });
+            .catch(function(){ bad++; }).then(function(){ k++; next(); });
         })();
       };
     };

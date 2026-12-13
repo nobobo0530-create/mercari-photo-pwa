@@ -27,6 +27,7 @@ const state = {
   custom: '#e8b4c8',          // 自分で選んだ色
   mode: 'normal',             // 'normal' = ふつう / 'black' = 黒い商品（色味で「ブラック」を選んだとき）
   busy: false,
+  pending: false,             // 編集の直後で、仕上がりをまだ作り直していない（この間は保存・下書きに送らない。2026-12-13）
   runId: 0,
 };
 
@@ -424,6 +425,7 @@ function currentGroups() {
 // まとめ写真の分割数を変える（前後の写真の並びはそのまま、区切りだけ動かす）
 function changeSize(gi, delta) {
   const s = [...currentSizes()];
+  const ps = pickSig();
   if (delta > 0) {
     if (s[gi] >= 9) return;
     if (gi + 1 >= s.length) { setStatus('うしろに写真がないので増やせません。「写真を追加」で足せます'); return; }
@@ -436,6 +438,7 @@ function changeSize(gi, delta) {
   }
   state.sizes = s;
   state.selected = null;
+  if (pickCheck(ps)) setStatus(PICK_MSG);
   scheduleReprocess();
 }
 
@@ -444,16 +447,38 @@ function changeSize(gi, delta) {
 function setSizeTo(gi, n) {
   const s = [...currentSizes()];
   if (gi >= s.length) return;
+  const ps = pickSig();
+  let msg = '';
   n = Math.max(1, Math.min(9, n));
   while (s[gi] < n) {
-    if (gi + 1 >= s.length) { setStatus('うしろに写真が足りないので、そこまで増やせません。「写真を追加」で足せます'); break; }
+    if (gi + 1 >= s.length) { msg = 'うしろに写真が足りないので、そこまで増やせません。「写真を追加」で足せます'; break; }
     s[gi]++; s[gi + 1]--;
     if (s[gi + 1] === 0) s.splice(gi + 1, 1);
   }
   while (s[gi] > n) { s[gi]--; s.splice(gi + 1, 0, 1); }
   state.sizes = s;
   state.selected = null;
+  if (pickCheck(ps)) msg = (msg ? msg + '　' : '') + PICK_MSG;
+  if (msg) setStatus(msg);
   scheduleReprocess();
+}
+
+// ○（保存・白抜きに選んだ印）は「何枚目か」で覚えている。並べ替え・分割・外す・追加で、○の付いた場所の写真が
+// 変わる時は、別の写真が選ばれたままにならないように○を全部外して知らせる（2026-12-13。○が無い時は何もしない）
+const PICK_MSG = '並びを変えたので、○を外しました。選び直してください';
+let pickNote = '';   // ○を外した知らせ。すぐ後の「○枚に収めました」で消えないように、作り直しが終わった時の文にも付ける
+function pickSig() {
+  if (!state.picked.size) return null;
+  const g = currentGroups();
+  return [...state.picked].sort((a, b) => a - b).map((i) => i + ':' + (g[i] || []).map((pos) => state.order[pos]).join(',')).join('|');
+}
+// before = 変える前の pickSig()。変えた後に呼ぶ。○を外したら true
+function pickCheck(before) {
+  if (before == null || !state.picked.size) return false;
+  if (pickSig() === before) return false;
+  state.picked.clear();
+  pickNote = PICK_MSG;
+  return true;
 }
 
 // うしろに何枚あるか（分割を増やせる上限を出すため）
@@ -543,6 +568,7 @@ function groupKey(g, gi) {
 
 async function processAll() {
   const n = state.order.length;
+  state.pending = false;
   if (!n) { state.busy = false; clearOutputs(); render(); renderArrange(); sessSoon(); return; }
   const run = ++state.runId;
   state.busy = true;
@@ -575,9 +601,13 @@ async function processAll() {
     renderArrange();
   }
   state.busy = false;
-  setStatus(n > groups.length
-    ? `${n}枚の写真を${groups.length}枚に収めました`
-    : `${groups.length}枚できました`);
+  const failed = state.outputs.filter((o) => !o.blob).length;
+  setStatus((failed
+    ? `${failed}枚が仕上げられませんでした（その写真は保存・下書きに入りません）。色味を少し動かすか、写真を選び直してください`
+    : n > groups.length
+      ? `${n}枚の写真を${groups.length}枚に収めました`
+      : `${groups.length}枚できました`) + (pickNote ? '　' + pickNote : ''));
+  pickNote = '';
   render();
   renderArrange();
   sessSoon();
@@ -641,7 +671,7 @@ async function loadFiles(fileList) {
   state.items = [];
   state.order = [];
   state.selected = null;
-  state.picked.clear();
+  state.picked.clear(); pickNote = '';
   state.singles = null;
   state.sizes = null;
   state.rats = {}; state.dirs = {};
@@ -661,6 +691,7 @@ async function addFiles(fileList) {
   if (!files.length) { if (room <= 0) setStatus(`写真は${MAX_PHOTOS}枚までです`); return; }
   state.runId++;
   const manual = state.sizes ? [...currentSizes()] : null;
+  const ps = pickSig();
   sess.hold++;
   let added = 0;
   try { added = await readInto(files); } finally { sess.hold--; }
@@ -670,12 +701,13 @@ async function addFiles(fileList) {
     while (left > 0) { const s = left === 5 ? 3 : Math.min(4, left); manual.push(s); left -= s; }
     state.sizes = manual;
   }
-  setStatus(`${added}枚追加しました`);
+  setStatus(`${added}枚追加しました` + (pickCheck(ps) ? '　' + PICK_MSG : ''));
   await processAll();
 }
 
 // アプリの一覧から外す（写真アプリの写真は消えない）
 function removePos(pos) {
+  const ps = pickSig();
   if (state.sizes) {
     const s = [...currentSizes()];
     let p = 0;
@@ -689,7 +721,7 @@ function removePos(pos) {
     state.order.splice(pos, 1);
   }
   state.selected = null;
-  setStatus('1枚外しました（写真アプリの写真は消えません）');
+  setStatus('1枚外しました（写真アプリの写真は消えません）' + (pickCheck(ps) ? '　' + PICK_MSG : ''));
   if (!state.order.length) {
     state.items = [];
     state.picked.clear();
@@ -733,8 +765,14 @@ function clearOutputs() {
 
 // ---------- 保存 ----------
 
+// 保存に使う仕上がり写真（出来上がっている物だけ。○があればその分だけ）。ボタンの枚数もこれで数える（2026-12-13）
+function readyOutputs() { return state.outputs.filter((o, i) => o.blob && (!state.picked.size || state.picked.has(i))); }
+// 下書きに送る仕上がり写真（メルカリは10枚まで。11枚目からは入らない）
+function draftOutputs() { return readyOutputs().slice(0, OUT_COUNT); }
+
 async function saveAll() {
-  const ready = state.outputs.filter((o, i) => o.blob && (!state.picked.size || state.picked.has(i)));
+  if (state.busy || state.pending) return;   // 作り直しの前の古い写真を保存しない
+  const ready = readyOutputs();
   if (!ready.length) return;
   const files = ready.map((o) => new File([o.blob], o.name, { type: 'image/jpeg' }));
 
@@ -763,7 +801,8 @@ async function saveAll() {
 // 仕上がり写真（選んでいればその分だけ）を端末の中の箱（IndexedDB）に入れて、下書きの画面（shitagaki/）を開く。
 // 下書きの画面は同じアプリの中のページで、送る・結果を見る・通知を受け持つ。
 function toDraft() {
-  const ready = state.outputs.filter((o, i) => o.blob && (!state.picked.size || state.picked.has(i))).slice(0, 10);
+  if (state.busy || state.pending) return;   // 作り直しの前の古い写真を送らない
+  const ready = draftOutputs();
   if (!ready.length) return;
   const req = indexedDB.open('draftHandoff', 1);
   req.onupgradeneeded = () => req.result.createObjectStore('x');
@@ -790,7 +829,7 @@ function toDraft() {
 // ---------- 背景の白抜き（2026-12-07） ----------
 // 仕上がりで選んだ写真（まとめ写真なら中の写真ぜんぶ）を Mac へ送る → Mac が Vision で背景を白くして返す →
 // 元の写真と並べて見比べ、「使う」にした写真だけ差し替える。差し替えた写真は「並べ替え・編集」で「白抜きを戻す」ができる。
-const wb = { wid: null, ids: [], results: [], urls: [], use: new Set(), stop: false };
+const wb = { wid: null, ids: [], results: [], urls: [], use: new Set(), lost: new Set(), stop: false };
 function wbKey() { try { return localStorage.getItem('shitagakiKey') || localStorage.getItem('nesageKey') || ''; } catch (e) { return ''; } }
 async function wbApi(method, body, qs) {
   const r = await fetch('/api/shitagaki' + (qs || ''), { method, headers: { 'Content-Type': 'application/json', 'x-nesage-key': wbKey() }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
@@ -845,9 +884,11 @@ async function wbAskKey() {
 // only = 写真の番号の並び（「並べ替え・編集」で選んだ1枚だけを白抜きする時。2026-12-09 ユーザー「分割したやつも、白抜きできるように」）
 async function wbStart(only) {
   const ids = Array.isArray(only) ? only : wbTargets();
-  if (!ids.length || state.busy) return;
+  if (!ids.length) return;
+  // 仕上げ中は始めない。前は何も出さずに無視していて「押しても反応がない」に見えた（2026-12-13）
+  if (state.busy || state.pending) { setStatus('仕上げが終わってから、もう一度「白抜き」を押してください'); return; }
   if (!wbKey() && !(await wbAskKey())) return;
-  Object.assign(wb, { stop: false, ids, results: [], use: new Set(), wid: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) });
+  Object.assign(wb, { stop: false, ids, results: [], use: new Set(), lost: new Set(), wid: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) });
   $('#wb-cancel').textContent = 'やめる';
   wbShow(`${ids.length}枚を Mac へ送っています…`, '');
   try {
@@ -889,7 +930,7 @@ async function wbFetch(j) {
     while (next < wb.ids.length && !wb.stop) {
       const k = next++;
       let blob = null;
-      if (!none.has(k + 1)) { try { blob = b64ToBlob((await wbApi('GET', null, `?wbres=1&wid=${wb.wid}&n=${k + 1}`)).data); } catch (e) {} }
+      if (!none.has(k + 1)) { try { blob = b64ToBlob((await wbApi('GET', null, `?wbres=1&wid=${wb.wid}&n=${k + 1}`)).data); } catch (e) { wb.lost.add(k); } }
       wb.results[k] = blob;
       if (blob) wb.use.add(k);
     }
@@ -917,7 +958,9 @@ function wbReview() {
       r.append(im, t); paint();
       r.addEventListener('click', () => { if (wb.use.has(k)) wb.use.delete(k); else wb.use.add(k); paint(); wbOkLabel(); });
     } else {
-      r.className = 'wbafter'; r.disabled = true; r.textContent = '白くできませんでした（品物が見つからない写真）';
+      r.className = 'wbafter'; r.disabled = true;
+      // 通信で受け取れなかった時と、品物が見つからなかった時を分けて出す（2026-12-13）
+      r.textContent = wb.lost && wb.lost.has(k) ? '受け取れませんでした（通信がうまくいきませんでした）。閉じて、もう一度「白抜き」を押してください' : '白くできませんでした（品物が見つからない写真）';
     }
     row.append(a, r);
     if (wb.results[k]) {
@@ -1155,7 +1198,38 @@ async function fixClose(ok) {
 
 // ---------- 画面 ----------
 
-function setStatus(t) { if (els.status) els.status.textContent = t; }
+// お知らせ。前からの1行（#status）は下のバーの裏や画面の外になって、作業中はほぼ見えなかった。
+// 同じ文を、下のバーのすぐ上に数秒出す帯にも出す（2026-12-13）。帯はここで作る（古い index.html・古い CSS が残っていても出る）
+const toast = { el: null, timer: null };
+function setStatus(t) {
+  if (els.status) els.status.textContent = t;
+  try { showToast(t); } catch (_) {}
+}
+// 帯の高さを、下のバーのすぐ上に合わせる（写真を選ぶとバーの高さが変わるので、並びを描き直した時にも呼ぶ）
+function placeToast() {
+  if (!toast.el || toast.el.hidden) return;
+  const bar = document.querySelector('footer.bar');
+  const bh = bar ? Math.round(bar.getBoundingClientRect().height) : 0;   // 最初の画面ではバーが出ていない（0）
+  toast.el.style.bottom = bh ? `${bh + 10}px` : 'calc(16px + env(safe-area-inset-bottom, 0px))';
+}
+function showToast(t) {
+  clearTimeout(toast.timer);
+  if (!t) { if (toast.el) toast.el.hidden = true; return; }
+  if (!toast.el) {
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.setAttribute('aria-hidden', 'true');          // 読み上げは #status（aria-live）に任せる
+    el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);z-index:20;box-sizing:border-box;width:max-content;max-width:min(92vw,560px);padding:9px 14px;border-radius:14px;background:rgba(45,34,31,.94);color:#fff;font-size:13.5px;font-weight:700;line-height:1.45;text-align:center;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.25)';
+    document.body.appendChild(el);
+    toast.el = el;
+  }
+  toast.el.textContent = t;
+  toast.el.hidden = false;
+  placeToast();
+  // 途中経過（…で終わる・○ / ○）は長めに、ほかは文の長さに合わせて数秒
+  const ms = /…$|\d+ \/ \d+/.test(t) ? 15000 : Math.min(9000, 3500 + t.length * 90);
+  toast.timer = setTimeout(() => { if (toast.el) toast.el.hidden = true; }, ms);
+}
 
 // 仕上がり一覧と「並べ替え・編集」は1つにまとめた（2026-12-09）。古い呼び出しのために名前だけ残す
 function renderGrid() { renderArrange(); }
@@ -1174,16 +1248,27 @@ function render() {
   els.empty.hidden = has;
   els.work.hidden = !has;
   const outN = state.outputs.length;
-  els.saveAll.disabled = state.busy || !outN;
   for (const i of [...state.picked]) if (i >= outN) state.picked.delete(i);
   const pickN = state.picked.size;
-  els.toDraft.disabled = state.busy || !outN;
-  els.toDraft.textContent = pickN ? `📝 選んだ${Math.min(pickN, 10)}枚でメルカリの下書きに保存` : '📝 メルカリの下書きに保存';
-  els.saveAll.textContent = !outN ? 'まとめて保存' : pickN ? `選んだ${pickN}枚を保存` : `${outN}枚まとめて保存`;
+  // 仕上げ中と、編集の直後（作り直し待ち）は押せない。古い仕上がりを保存・送信しないため（2026-12-13）
+  const wait = state.busy || state.pending;
+  // ボタンの枚数は、saveAll・toDraft が実際に使う物と同じ関数で数える（出来上がった写真だけ。下書きは10枚まで）
+  const saveN = readyOutputs().length, draftN = draftOutputs().length;
+  els.saveAll.disabled = wait || !saveN;
+  els.toDraft.disabled = wait || !draftN;
+  if (wait && outN) {
+    els.saveAll.textContent = '仕上げ中…';
+    els.toDraft.textContent = '📝 仕上げ中…';
+  } else {
+    els.toDraft.textContent = !draftN ? '📝 メルカリの下書きに保存'
+      : saveN > draftN ? `📝 最初の${draftN}枚でメルカリの下書きに保存`
+        : pickN ? `📝 選んだ${draftN}枚でメルカリの下書きに保存` : `📝 ${draftN}枚でメルカリの下書きに保存`;
+    els.saveAll.textContent = !saveN ? 'まとめて保存' : pickN ? `選んだ${saveN}枚を保存` : `${saveN}枚まとめて保存`;
+  }
   els.clearPick.hidden = !pickN;
   if (els.wbPick) {
     els.wbPick.hidden = !pickN;
-    els.wbPick.disabled = state.busy;
+    els.wbPick.disabled = wait;
     els.wbPick.textContent = `✨ 写真${wbTargets().length}枚を白抜き`;   // まとめ写真は中の写真ぜんぶを数える
   }
   els.bright.value = state.bright;
@@ -1207,8 +1292,11 @@ function render() {
     const sizes = currentSizes();
     const ones = sizes.filter((x) => x === 1).length;
     const total = sizes.length;
-    els.summary.textContent = `写真${n}枚 → 1枚ずつ${ones}枚 ＋ まとめ写真${total - ones}枚（全部で${total}枚）`
-      + (total > OUT_COUNT ? ` ※${OUT_COUNT}枚を超えています` : '');
+    // 11枚以上の時、下書きに入るのは最初の10枚だけ（toDraft）。黙って落とさず、ここに書く（2026-12-13）
+    const over = total <= OUT_COUNT ? ''
+      : (pickN || total) > OUT_COUNT ? ` ※${OUT_COUNT}枚を超えています。下書きには最初の${OUT_COUNT}枚だけ入ります（${OUT_COUNT + 1}枚目からは入りません）`
+        : ` ※${OUT_COUNT}枚を超えています（下書きには、○を付けた${pickN}枚が入ります）`;
+    els.summary.textContent = `写真${n}枚 → 1枚ずつ${ones}枚 ＋ まとめ写真${total - ones}枚（全部で${total}枚）` + over;
     els.summary.classList.toggle('over', total > OUT_COUNT);
   } else {
     els.summary.textContent = '';
@@ -1398,6 +1486,7 @@ function renderArrange() {
   if ($('#act-wbfix')) $('#act-wbfix').hidden = !(selIt && selIt.orig);
   if ($('#act-wbone')) $('#act-wbone').hidden = !selIt || !!selIt.orig || !els.wb;
   if ($('#act-hand')) $('#act-hand').hidden = !selIt || !!selIt.orig;
+  try { placeToast(); } catch (_) {}
 }
 
 // 写真の下の白抜きボタン。白抜き済みの写真は「白抜き済み」と出す（戻す・直すは写真を選んで下の操作から）
@@ -1468,11 +1557,12 @@ function onSourceTap(pos) {
     state.selected = null;
   } else {
     // 選んだ写真を、タップした場所へ移す（ほかの写真は1つずつずれる。2026-12-08 ユーザー「10枚目を1枚目に持ってきて、ほかのが2枚目以降に」）
+    const ps = pickSig();
     const o = state.order;
     const [moved] = o.splice(state.selected, 1);
     o.splice(pos, 0, moved);
     state.selected = null;
-    setStatus(`${pos + 1}枚目に移しました`);
+    setStatus(`${pos + 1}枚目に移しました` + (pickCheck(ps) ? '　' + PICK_MSG : ''));
     scheduleReprocess();
     return;
   }
@@ -1707,6 +1797,7 @@ function initCropper() {
   const end = (e) => { if (cropper.drag && cropper.drag.id === e.pointerId) cropper.drag = null; };
   rc.addEventListener('pointerup', end);
   rc.addEventListener('pointercancel', end);
+  $('#crop-cancel').textContent = 'やめる'; $('#crop-ok').textContent = 'OK';   // ほかの画面と同じ言葉に（2026-12-13）
   $('#crop-free').addEventListener('click', () => { cropper.square = false; drawCropper(); });
   $('#crop-sq').addEventListener('click', cropperSquare);
   if ($('#crop-clear')) $('#crop-clear').addEventListener('click', () => closeCropper('clear'));
@@ -1718,6 +1809,7 @@ function initCropper() {
 let reTimer = null;
 function scheduleReprocess() {
   saveSettings();
+  state.pending = true;                  // 作り直すまで、保存・下書きボタンを押せなくする（processAll が下ろす）
   render();
   renderArrange();
   sessSoon();
@@ -1852,7 +1944,8 @@ async function homeLoad(home, link) {
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const day = (d) => { const t = new Date(d); return t.getFullYear() + '-' + t.getMonth() + '-' + t.getDate(); };
   const today = day(Date.now());
-  const nToday = jobs.filter((x) => x.createdAt && day(x.createdAt) === today && x.status !== 'failed').length;
+  // できた下書きだけ数える（順番待ち・作成中は「いま○件つくっています」の方。写真の入れ替えは数えない。2026-12-13）
+  const nToday = jobs.filter((x) => x.createdAt && day(x.createdAt) === today && x.status === 'done' && !x.replaceOf).length;
   const busy = jobs.filter((x) => x.status === 'running' || x.status === 'waiting').length;
   const st = home.querySelector('.hstat');
   const parts = [];
@@ -1926,7 +2019,7 @@ function doReset() {
   for (const it of state.items) freeItem(it);
   state.items = []; state.order = []; state.selected = null;
   state.picked.clear(); state.singles = null; state.sizes = null; state.rats = {}; state.dirs = {};
-  state.busy = false;
+  state.busy = false; state.pending = false; pickNote = '';
   els.actions.hidden = true; document.body.classList.remove('has-actions');
   setStatus('');
   render(); renderArrange();
@@ -1955,6 +2048,30 @@ function buildReset() {
   ask.append(msg, bs);
   wrap.append(btn, ask);
   row.after(wrap);
+}
+
+// 写真を上へ（2026-12-13）：色味の列だけ上に残し、明るさ・鮮やかさ・色味の強さ・1枚で見せる写真・写真の追加／選び直し・
+// 最初からやり直す は、折りたたみの中へ移す（部品は無くさず、場所を変えるだけ。開け閉めは覚えておく）。
+// index.html は変えず、ここで組み替える。形が違って組み替えられない時（古い index.html など）は、前の並びのまま動く
+function buildCompact() {
+  const ctl = document.querySelector('#work .controls');
+  if (!ctl || !els.tints || ctl.querySelector('details.more')) return;
+  const keep = els.tints.parentElement;              // 色味の列（見出しつき）
+  if (!keep || keep.parentElement !== ctl) return;
+  const det = document.createElement('details');
+  det.className = 'more';
+  const sm = document.createElement('summary');
+  sm.textContent = '明るさ・鮮やかさ・枚数・写真の追加';
+  const body = document.createElement('div');
+  body.className = 'morebody';
+  for (const ch of [...ctl.children]) if (ch !== keep) body.appendChild(ch);
+  det.append(sm, body);
+  ctl.appendChild(det);
+  try { det.open = localStorage.getItem('mp-more') === '1'; } catch (_) {}
+  det.addEventListener('toggle', () => { try { localStorage.setItem('mp-more', det.open ? '1' : '0'); } catch (_) {} });
+  const h = document.querySelector('#work .h2 + .hint2');
+  if (h) h.textContent = '写真をタップして選び、移したい場所の写真をタップすると、そこへ移ります。選ぶと下に「アップ・切り取り・回転・外す」が出ます。';
+  if (els.status) els.status.classList.add('sronly');   // お知らせは下の帯に出るので、この1行は場所を取らない（読み上げ用に残す）
 }
 
 function init() {
@@ -2018,14 +2135,17 @@ function init() {
   els.sat.addEventListener('input', (e) => { state.sat = +e.target.value; scheduleReprocess(); });
   buildTints();
   const stepSingles = (d) => {
+    const ps = pickSig();
     state.singles = state.sizes ? currentSizes().filter((x) => x === 1).length : currentSingles() + d;
     state.sizes = null; state.selected = null;
+    if (pickCheck(ps)) setStatus(PICK_MSG);
     scheduleReprocess();
   };
   els.singlesMinus.addEventListener('click', () => stepSingles(-1));
   els.singlesPlus.addEventListener('click', () => stepSingles(1));
 
   buildReset();
+  try { buildCompact(); } catch (e) { console.error('並びの組み替え', e); }
   try { buildHome(); } catch (e) { console.error('最初の画面', e); }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sessSaveNow(); });
   window.addEventListener('pagehide', () => { sessSaveNow(); });
