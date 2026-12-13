@@ -768,7 +768,8 @@ function clearOutputs() {
 // 保存に使う仕上がり写真（出来上がっている物だけ。○があればその分だけ）。ボタンの枚数もこれで数える（2026-12-13）
 function readyOutputs() { return state.outputs.filter((o, i) => o.blob && (!state.picked.size || state.picked.has(i))); }
 // 下書きに送る仕上がり写真（メルカリは10枚まで。11枚目からは入らない）
-function draftOutputs() { return readyOutputs().slice(0, OUT_COUNT); }
+// ○は見ない。白抜きや保存のために付けた○が残っていて、下書きが1枚だけになった（2026-12-13 バーバリーのトレンチ）
+function draftOutputs() { return state.outputs.filter((o) => o.blob).slice(0, OUT_COUNT); }
 
 async function saveAll() {
   if (state.busy || state.pending) return;   // 作り直しの前の古い写真を保存しない
@@ -798,7 +799,7 @@ async function saveAll() {
 }
 
 // ---------- メルカリの下書きへ渡す（2026-12-06） ----------
-// 仕上がり写真（選んでいればその分だけ）を端末の中の箱（IndexedDB）に入れて、下書きの画面（shitagaki/）を開く。
+// 仕上がり写真（○に関係なく最初の10枚）を端末の中の箱（IndexedDB）に入れて、下書きの画面（shitagaki/）を開く。
 // 下書きの画面は同じアプリの中のページで、送る・結果を見る・通知を受け持つ。
 function toDraft() {
   if (state.busy || state.pending) return;   // 作り直しの前の古い写真を送らない
@@ -1260,9 +1261,10 @@ function render() {
     els.saveAll.textContent = '仕上げ中…';
     els.toDraft.textContent = '📝 仕上げ中…';
   } else {
+    const allN = state.outputs.filter((o) => o.blob).length;
     els.toDraft.textContent = !draftN ? '📝 メルカリの下書きに保存'
-      : saveN > draftN ? `📝 最初の${draftN}枚でメルカリの下書きに保存`
-        : pickN ? `📝 選んだ${draftN}枚でメルカリの下書きに保存` : `📝 ${draftN}枚でメルカリの下書きに保存`;
+      : allN > draftN ? `📝 最初の${draftN}枚でメルカリの下書きに保存`
+        : `📝 ${draftN}枚でメルカリの下書きに保存`;
     els.saveAll.textContent = !saveN ? 'まとめて保存' : pickN ? `選んだ${saveN}枚を保存` : `${saveN}枚まとめて保存`;
   }
   els.clearPick.hidden = !pickN;
@@ -1294,8 +1296,7 @@ function render() {
     const total = sizes.length;
     // 11枚以上の時、下書きに入るのは最初の10枚だけ（toDraft）。黙って落とさず、ここに書く（2026-12-13）
     const over = total <= OUT_COUNT ? ''
-      : (pickN || total) > OUT_COUNT ? ` ※${OUT_COUNT}枚を超えています。下書きには最初の${OUT_COUNT}枚だけ入ります（${OUT_COUNT + 1}枚目からは入りません）`
-        : ` ※${OUT_COUNT}枚を超えています（下書きには、○を付けた${pickN}枚が入ります）`;
+      : ` ※${OUT_COUNT}枚を超えています。下書きには最初の${OUT_COUNT}枚だけ入ります（${OUT_COUNT + 1}枚目からは入りません）`;
     els.summary.textContent = `写真${n}枚 → 1枚ずつ${ones}枚 ＋ まとめ写真${total - ones}枚（全部で${total}枚）` + over;
     els.summary.classList.toggle('over', total > OUT_COUNT);
   } else {
