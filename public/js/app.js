@@ -805,6 +805,8 @@ function toDraft() {
   if (state.busy || state.pending) return;   // 作り直しの前の古い写真を送らない
   const ready = draftOutputs();
   if (!ready.length) return;
+  const miss = state.outputs.filter((o) => !o.blob).length;
+  if (miss) { setStatus(`${miss}枚が仕上がっていないので、下書きに送りませんでした。色味を少し動かして作り直してください`); return; }
   const req = indexedDB.open('draftHandoff', 1);
   req.onupgradeneeded = () => req.result.createObjectStore('x');
   req.onerror = () => setStatus('下書きの画面へ渡せませんでした。もう一度押してください');
@@ -1262,7 +1264,10 @@ function render() {
     els.toDraft.textContent = '📝 仕上げ中…';
   } else {
     const allN = state.outputs.filter((o) => o.blob).length;
-    els.toDraft.textContent = !draftN ? '📝 メルカリの下書きに保存'
+    const missN = state.outputs.length - allN;   // 仕上げられなかった写真。あるうちは下書きに送らない（足りないまま送らない。2026-12-13）
+    if (missN) els.toDraft.disabled = true;
+    els.toDraft.textContent = missN ? `📝 ${missN}枚が仕上がっていません（色味を少し動かすと作り直します）`
+      : !draftN ? '📝 メルカリの下書きに保存'
       : allN > draftN ? `📝 最初の${draftN}枚でメルカリの下書きに保存`
         : `📝 ${draftN}枚でメルカリの下書きに保存`;
     els.saveAll.textContent = !saveN ? 'まとめて保存' : pickN ? `選んだ${saveN}枚を保存` : `${saveN}枚まとめて保存`;
