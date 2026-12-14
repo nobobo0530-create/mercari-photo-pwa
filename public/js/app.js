@@ -832,7 +832,7 @@ function toDraft() {
 // ---------- 背景の白抜き（2026-12-07） ----------
 // 仕上がりで選んだ写真（まとめ写真なら中の写真ぜんぶ）を Mac へ送る → Mac が Vision で背景を白くして返す →
 // 元の写真と並べて見比べ、「使う」にした写真だけ差し替える。差し替えた写真は「並べ替え・編集」で「白抜きを戻す」ができる。
-const wb = { wid: null, ids: [], results: [], urls: [], use: new Set(), lost: new Set(), stop: false };
+const wb = { wid: null, ids: [], results: [], urls: [], use: new Set(), lost: new Set(), stop: false, gpt: false, note: '' };
 function wbKey() { try { return localStorage.getItem('shitagakiKey') || localStorage.getItem('nesageKey') || ''; } catch (e) { return ''; } }
 async function wbApi(method, body, qs) {
   const r = await fetch('/api/shitagaki' + (qs || ''), { method, headers: { 'Content-Type': 'application/json', 'x-nesage-key': wbKey() }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
@@ -885,13 +885,36 @@ async function wbAskKey() {
   return true;
 }
 // only = 写真の番号の並び（「並べ替え・編集」で選んだ1枚だけを白抜きする時。2026-12-09 ユーザー「分割したやつも、白抜きできるように」）
-async function wbStart(only) {
+// 白抜きの方法を選ぶ（2026-12-14 ユーザー「chatgpt を利用した白抜きも、選択できる機能を」）。
+// Mac ＝ 今までの白抜き（写真をそのまま切り抜く・10秒ほど）／ ChatGPT ＝ Mac が ChatGPT に頼む（絵を描き直す・1枚1〜2分・1回3枚まで）。
+// 部品は JS で作る（古い index.html・style.css のままでも動く）
+function wbChoose(ids) {
+  wb.stop = true; wb.wid = null;
+  $('#wb-cancel').textContent = 'やめる';
+  wbShow('どちらで白抜きしますか？', `写真${ids.length}枚の背景を白くします`);
+  const mk = (cls, title, sub, fn, dis) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.disabled = !!dis;
+    b.style.cssText = 'display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:left;padding:14px 16px;border-radius:14px;width:100%;line-height:1.5;' + (dis ? 'opacity:.55;' : '');
+    const t = document.createElement('b'); t.textContent = title; t.style.fontSize = '16px';
+    const d = document.createElement('span'); d.textContent = sub; d.style.cssText = 'font-size:12.5px;font-weight:400;';
+    b.append(t, d); if (fn && !dis) b.addEventListener('click', fn);
+    return b;
+  };
+  const many = ids.length > 3;
+  $('#wb-list').append(
+    mk('primary', '✨ Mac で白抜き', '10秒ほど。写真をそのまま切り抜きます（今までの白抜き）', () => wbStart(ids, 'mac')),
+    mk('ghost', '🤖 ChatGPT で白抜き（実験）', many ? 'ChatGPT は1回に3枚までです。写真を3枚までにして、押し直してください'
+      : '1枚につき1〜2分。ChatGPT が絵を描き直すので、仕上がりはきれいですが、柄・毛並み・タグが元と少し変わります。出来た絵は、元の写真と見比べてから使うかを選べます', () => wbStart(ids, 'gpt'), many));
+}
+async function wbStart(only, mode) {
   const ids = Array.isArray(only) ? only : wbTargets();
   if (!ids.length) return;
   // 仕上げ中は始めない。前は何も出さずに無視していて「押しても反応がない」に見えた（2026-12-13）
   if (state.busy || state.pending) { setStatus('仕上げが終わってから、もう一度「白抜き」を押してください'); return; }
   if (!wbKey() && !(await wbAskKey())) return;
-  Object.assign(wb, { stop: false, ids, results: [], use: new Set(), lost: new Set(), wid: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) });
+  if (mode !== 'mac' && mode !== 'gpt') { wbChoose(ids); return; }
+  const gpt = mode === 'gpt' && ids.length <= 3;
+  Object.assign(wb, { stop: false, gpt, note: '', ids, results: [], use: new Set(), lost: new Set(), wid: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) });
   $('#wb-cancel').textContent = 'やめる';
   wbShow(`${ids.length}枚を Mac へ送っています…`, '');
   try {
@@ -906,7 +929,7 @@ async function wbStart(only) {
     };
     await Promise.all([worker(), worker(), worker()]);
     if (wb.stop) return;
-    await wbApi('POST', { action: 'wbsubmit', wid: wb.wid, count: ids.length });
+    await wbApi('POST', Object.assign({ action: 'wbsubmit', wid: wb.wid, count: ids.length }, gpt ? { gpt: true } : {}));
   } catch (e) { wbFail('送れませんでした（' + e.message + '）。電波のよい所でもう一度押してください'); return; }
   wbPoll(Date.now(), wb.wid);
 }
@@ -916,13 +939,14 @@ async function wbPoll(t0, wid) {
   try { j = (await wbApi('GET', null, '?wb=' + wid)).job; } catch (e) {}
   if (wb.stop || wid !== wb.wid) return;
   if (j) {
-    if (j.status === 'waiting') { $('#wb-title').textContent = 'Mac が受け取るのを待っています…'; $('#wb-msg').textContent = 'ふつうは数秒。Mac が眠っている時や、写真を入れてすぐの時は、1分ほどかかることがあります。この画面のまま待ってください'; }
-    else if (j.status === 'running') { $('#wb-title').textContent = 'Mac が背景を白くしています…'; $('#wb-msg').textContent = `${j.done || 0} / ${j.count}枚`; }
-    else if (j.status === 'done') { wbFetch(j); return; }
+    if (j.status === 'waiting') { $('#wb-title').textContent = 'Mac が受け取るのを待っています…'; $('#wb-msg').textContent = wb.gpt ? 'Mac が ChatGPT に頼みます。ふつうは1分以内に始まります。Mac が値下げなど、ほかの仕事をしている時は、それが終わるまで待ちます。この画面のまま待ってください' : 'ふつうは数秒。Mac が眠っている時や、写真を入れてすぐの時は、1分ほどかかることがあります。この画面のまま待ってください'; }
+    else if (j.status === 'running') { $('#wb-title').textContent = wb.gpt ? 'ChatGPT が白抜きの絵を作っています…' : 'Mac が背景を白くしています…'; $('#wb-msg').textContent = `${j.done || 0} / ${j.count}枚` + (wb.gpt ? '（1枚につき1〜2分。この画面のまま待ってください）' : ''); }
+    else if (j.status === 'done') { wb.note = j.note || ''; wbFetch(j); return; }
     else { wbFail(j.note || 'もう一度押してください'); return; }
   }
-  if (Date.now() - t0 > 15 * 60 * 1000) { wbFail('15分たっても Mac が受け取りませんでした（Mac が眠っているかもしれません）。あとでもう一度押してください'); wbApi('POST', { action: 'wbpurge', wid }).catch(() => {}); return; }
-  setTimeout(() => wbPoll(t0, wid), 1500);
+  const lim = wb.gpt ? 40 : 15;
+  if (Date.now() - t0 > lim * 60 * 1000) { wbFail(lim + '分たっても' + (wb.gpt ? '終わりませんでした（Mac が眠っているか、ほかの仕事が長引いているかもしれません）' : ' Mac が受け取りませんでした（Mac が眠っているかもしれません）') + '。あとでもう一度押してください'); wbApi('POST', { action: 'wbpurge', wid }).catch(() => {}); return; }
+  setTimeout(() => wbPoll(t0, wid), wb.gpt ? 4000 : 1500);
 }
 async function wbFetch(j) {
   $('#wb-title').textContent = '仕上がりを受け取っています…'; $('#wb-msg').textContent = '';
@@ -935,7 +959,7 @@ async function wbFetch(j) {
       let blob = null;
       if (!none.has(k + 1)) { try { blob = b64ToBlob((await wbApi('GET', null, `?wbres=1&wid=${wb.wid}&n=${k + 1}`)).data); } catch (e) { wb.lost.add(k); } }
       wb.results[k] = blob;
-      if (blob) wb.use.add(k);
+      if (blob && !wb.gpt) wb.use.add(k);   // ChatGPT の絵は描き直しなので、最初は「使わない」。見比べてから自分で選ぶ
     }
   };
   await Promise.all([worker(), worker(), worker()]);
@@ -946,7 +970,8 @@ async function wbFetch(j) {
 function wbOkLabel() { const n = wb.use.size; $('#wb-ok').disabled = !n; $('#wb-ok').textContent = n ? `${n}枚を白い写真にする` : '使う写真を選んでください'; }
 function wbReview() {
   $('#wb-title').textContent = '見比べて、使う写真を選んでください';
-  $('#wb-msg').textContent = '左が元の写真、右が白くした写真です。右をタップすると「使う／使わない」が切り替わります';
+  $('#wb-msg').textContent = wb.gpt ? '左が元の写真、右が ChatGPT の絵です。ChatGPT は絵を描き直します。柄・毛並み・タグの文字・傷や汚れが元と同じかを見てから、使う絵の右をタップしてください' + (wb.note ? '（' + wb.note + '）' : '')
+    : '左が元の写真、右が白くした写真です。右をタップすると「使う／使わない」が切り替わります';
   const list = $('#wb-list'); list.innerHTML = '';
   wb.ids.forEach((id, k) => {
     const row = document.createElement('div'); row.className = 'wbrow';
@@ -963,10 +988,10 @@ function wbReview() {
     } else {
       r.className = 'wbafter'; r.disabled = true;
       // 通信で受け取れなかった時と、品物が見つからなかった時を分けて出す（2026-12-13）
-      r.textContent = wb.lost && wb.lost.has(k) ? '受け取れませんでした（通信がうまくいきませんでした）。閉じて、もう一度「白抜き」を押してください' : '白くできませんでした（品物が見つからない写真）';
+      r.textContent = wb.lost && wb.lost.has(k) ? '受け取れませんでした（通信がうまくいきませんでした）。閉じて、もう一度「白抜き」を押してください' : wb.gpt ? 'ChatGPT の絵は使えませんでした' + (wb.note ? '（' + wb.note + '）' : '') : '白くできませんでした（品物が見つからない写真）';
     }
     row.append(a, r);
-    if (wb.results[k]) {
+    if (wb.results[k] && !wb.gpt) {   // ChatGPT の絵は置き方が元と変わるので、元の写真でなぞって直す道具は出さない
       // 2026-12-08 ユーザー「この画面の段階で、指で、白抜きしない箇所を修正できるといいね」
       const fb = document.createElement('button');
       fb.type = 'button'; fb.className = 'ghost wbfixbtn'; fb.textContent = '✏️ 指で直す';
@@ -1003,6 +1028,8 @@ async function wbApply() {
     if (!it.orig) it.orig = { src: it.src, thumb: it.thumb, w: it.w, h: it.h, params: it.params };
     else URL.revokeObjectURL(it.thumb);
     Object.assign(it, { src, thumb, w: c.width, h: c.height, params, wb: 1 });
+    // ChatGPT の絵は大きさも置き方も元と違うので、アップ・切り取りは解除する
+    if (wb.gpt) { it.crop = { cx: 0.5, cy: 0.5, z: 1 }; delete it.fcrop; }
   }
   state.picked.clear();
   state.selected = null;
