@@ -886,7 +886,7 @@ async function wbAskKey() {
 }
 // only = 写真の番号の並び（「並べ替え・編集」で選んだ1枚だけを白抜きする時。2026-12-09 ユーザー「分割したやつも、白抜きできるように」）
 // 白抜きの方法を選ぶ（2026-12-14 ユーザー「chatgpt を利用した白抜きも、選択できる機能を」）。
-// Mac ＝ 今までの白抜き（写真をそのまま切り抜く・10秒ほど）／ ChatGPT ＝ Mac が ChatGPT に頼む（絵を描き直す・1枚1〜2分・1回3枚まで）。
+// Mac ＝ 今までの白抜き（写真をそのまま切り抜く・10秒ほど）／ ChatGPT ＝ Mac が ChatGPT に頼む（絵を描き直す・3枚まとめて頼んで全部で3分ほど・1回3枚まで）。
 // 部品は JS で作る（古い index.html・style.css のままでも動く）
 function wbChoose(ids) {
   wb.stop = true; wb.wid = null;
@@ -904,7 +904,7 @@ function wbChoose(ids) {
   $('#wb-list').append(
     mk('primary', '✨ Mac で白抜き', '10秒ほど。写真をそのまま切り抜きます（今までの白抜き）', () => wbStart(ids, 'mac')),
     mk('ghost', '🤖 ChatGPT で白抜き（実験）', many ? 'ChatGPT は1回に3枚までです。写真を3枚までにして、押し直してください'
-      : '1枚につき1〜2分。ChatGPT が絵を描き直すので、仕上がりはきれいですが、柄・毛並み・タグが元と少し変わります。出来た絵は、元の写真と見比べてから使うかを選べます', () => wbStart(ids, 'gpt'), many));
+      : '3枚でも全部で3分ほど。ChatGPT が絵を描き直すので、仕上がりはきれいですが、柄・毛並み・タグが元と少し変わります。出来た絵は、元の写真と見比べてから使うかを選べます', () => wbStart(ids, 'gpt'), many));
 }
 async function wbStart(only, mode) {
   const ids = Array.isArray(only) ? only : wbTargets();
@@ -940,7 +940,7 @@ async function wbPoll(t0, wid) {
   if (wb.stop || wid !== wb.wid) return;
   if (j) {
     if (j.status === 'waiting') { $('#wb-title').textContent = 'Mac が受け取るのを待っています…'; $('#wb-msg').textContent = wb.gpt ? 'Mac が ChatGPT に頼みます。ふつうは1分以内に始まります。Mac が値下げなど、ほかの仕事をしている時は、それが終わるまで待ちます。この画面のまま待ってください' : 'ふつうは数秒。Mac が眠っている時や、写真を入れてすぐの時は、1分ほどかかることがあります。この画面のまま待ってください'; }
-    else if (j.status === 'running') { $('#wb-title').textContent = wb.gpt ? 'ChatGPT が白抜きの絵を作っています…' : 'Mac が背景を白くしています…'; $('#wb-msg').textContent = `${j.done || 0} / ${j.count}枚` + (wb.gpt ? '（1枚につき1〜2分。この画面のまま待ってください）' : ''); }
+    else if (j.status === 'running') { $('#wb-title').textContent = wb.gpt ? 'ChatGPT が白抜きの絵を作っています…' : 'Mac が背景を白くしています…'; $('#wb-msg').textContent = `${j.done || 0} / ${j.count}枚` + (wb.gpt ? '（3枚まとめて頼んでいます。全部で3分ほど。この画面のまま待ってください）' : ''); }
     else if (j.status === 'done') { wb.note = j.note || ''; wbFetch(j); return; }
     else { wbFail(j.note || 'もう一度押してください'); return; }
   }
