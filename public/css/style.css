@@ -319,3 +319,10 @@ button.check::before { content: ''; position: absolute; inset: -7px; }
 .bar { z-index: 10; }
 /* 白抜きの見比べ：左（元）も右と同じく全体を出す（切り方がそろう） */
 .wbrow > img { object-fit: contain; background: #fff; }
+
+/* 選んだ時の帯：入れ替え／移す の切り替え（2026-12-15） */
+.actions > span:has(.tapmode) { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.actions .tmlabel { flex: 1 1 auto; min-width: 0; }
+.actions .tapmode { flex: 0 0 auto; display: inline-flex; border: 1px solid var(--accent); border-radius: 999px; overflow: hidden; font-weight: 400; }
+.actions .tapmode button { padding: 6px 14px; font-size: 13px; border-radius: 0; background: transparent; color: var(--accent); }
+.actions .tapmode button.on { background: var(--accent); color: var(--accent-fg); font-weight: 700; }

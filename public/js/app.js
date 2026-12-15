@@ -1514,6 +1514,7 @@ function renderArrange() {
   });
   els.actions.hidden = state.selected == null;
   document.body.classList.toggle('has-actions', state.selected != null);
+  try { tapModeBar(); } catch (_) {}
   const selIt = state.selected != null ? state.items[state.order[state.selected]] : null;
   if ($('#act-unwb')) $('#act-unwb').hidden = !(selIt && selIt.orig);
   if ($('#act-wbfix')) $('#act-wbfix').hidden = !(selIt && selIt.orig);
@@ -1583,19 +1584,48 @@ function ratioBox(gi, n) {
   return wrap;
 }
 
+// タップした場所への動かし方：'swap'＝2枚を入れ替え（既定）／'move'＝そこへ移して、ほかを1つずつずらす。端末に覚える
+function tapMode() {
+  try { return localStorage.getItem('mp-tapmode') === 'move' ? 'move' : 'swap'; } catch (_) { return 'swap'; }
+}
+// 選んだ時に出る帯の「移したい場所の写真をタップ」を、入れ替え／移す の切り替えにする（index.html は変えずにここで作る）
+function tapModeBar() {
+  const sp = els.actions && els.actions.querySelector('span');
+  if (!sp) return;
+  if (!sp.querySelector('.tapmode')) {
+    sp.innerHTML = '<span class="tmlabel"></span><span class="tapmode"><button type="button" data-m="swap">入れ替え</button><button type="button" data-m="move">移す</button></span>';
+    sp.querySelectorAll('.tapmode button').forEach((b) => b.addEventListener('click', () => {
+      try { localStorage.setItem('mp-tapmode', b.dataset.m); } catch (_) {}
+      tapModeBar();
+    }));
+  }
+  const m = tapMode();
+  sp.querySelector('.tmlabel').textContent = m === 'swap' ? '入れ替える写真をタップ' : '移したい場所の写真をタップ';
+  sp.querySelectorAll('.tapmode button').forEach((b) => b.classList.toggle('on', b.dataset.m === m));
+}
+
 function onSourceTap(pos) {
   if (state.selected == null) {
     state.selected = pos;
   } else if (state.selected === pos) {
     state.selected = null;
   } else {
-    // 選んだ写真を、タップした場所へ移す（ほかの写真は1つずつずれる。2026-12-08 ユーザー「10枚目を1枚目に持ってきて、ほかのが2枚目以降に」）
     const ps = pickSig();
     const o = state.order;
-    const [moved] = o.splice(state.selected, 1);
-    o.splice(pos, 0, moved);
+    const from = state.selected;
+    let msg;
+    if (tapMode() === 'swap') {
+      // 選んだ写真とタップした写真の場所だけを入れ替える（ほかは動かない。2026-12-15 ユーザー「タッチした写真の位置を入れ替える機能が欲しい」）
+      [o[from], o[pos]] = [o[pos], o[from]];
+      msg = `${from + 1}枚目と${pos + 1}枚目を入れ替えました`;
+    } else {
+      // 選んだ写真を、タップした場所へ移す（ほかの写真は1つずつずれる。2026-12-08 ユーザー「10枚目を1枚目に持ってきて、ほかのが2枚目以降に」）
+      const [moved] = o.splice(from, 1);
+      o.splice(pos, 0, moved);
+      msg = `${pos + 1}枚目に移しました`;
+    }
     state.selected = null;
-    setStatus(`${pos + 1}枚目に移しました` + (pickCheck(ps) ? '　' + PICK_MSG : ''));
+    setStatus(msg + (pickCheck(ps) ? '　' + PICK_MSG : ''));
     scheduleReprocess();
     return;
   }
@@ -2103,7 +2133,7 @@ function buildCompact() {
   try { det.open = localStorage.getItem('mp-more') === '1'; } catch (_) {}
   det.addEventListener('toggle', () => { try { localStorage.setItem('mp-more', det.open ? '1' : '0'); } catch (_) {} });
   const h = document.querySelector('#work .h2 + .hint2');
-  if (h) h.textContent = '写真をタップして選び、移したい場所の写真をタップすると、そこへ移ります。選ぶと下に「アップ・切り取り・回転・外す」が出ます。';
+  if (h) h.textContent = '写真をタップして選び、もう1枚をタップすると入れ替わります（下の帯で「移す」にもできます）。選ぶと下に「アップ・切り取り・回転・外す」が出ます。';
   if (els.status) els.status.classList.add('sronly');   // お知らせは下の帯に出るので、この1行は場所を取らない（読み上げ用に残す）
 }
 
