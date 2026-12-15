@@ -183,7 +183,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     <input type="file" id="file" accept="image/*" multiple hidden>
     <input type="file" id="fileSplit" accept="image/*" multiple hidden>
     <div class="grid" id="grid"></div>
-    <p class="hint" id="pickHint">写真をタップすると、明るさ・色味を整えられます。1枚目が表紙です。「←前へ」で前へ動かせます（最大10枚）。</p>
+    <p class="hint" id="pickHint">写真をタップすると、明るさ・色味・回転・アップ／引きを整えられます。1枚目が表紙です。「←前へ」で前へ動かせます（最大10枚）。</p>
   </section>
   <section class="card">
     <div class="sh"><span class="no">2</span>分かれば（入れなくても大丈夫）</div>
@@ -234,6 +234,8 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     <div class="sl"><span>コントラスト</span><input type="range" min="-50" max="50" value="0" id="a_c"><output id="o_c">0</output></div>
     <div class="sl"><span>色の濃さ</span><input type="range" min="-50" max="50" value="0" id="a_s"><output id="o_s">0</output></div>
     <div class="sl"><span>色温度</span><input type="range" min="-50" max="50" value="0" id="a_t"><output id="o_t">0</output></div>
+    <div class="sl"><span>アップ・引き</span><input type="range" min="0.5" max="3" step="0.05" value="1" id="a_z"><output id="o_z">1.0倍</output></div>
+    <p class="hint" style="margin-top:-4px">左で引き（まわりは白）、右でアップ。写真を指で動かすと、見せる所を動かせます。</p>
     <div class="row">
       <button class="chipb" id="adRot">↻ 回転</button>
       <button class="chipb" id="adReset">元に戻す</button>
@@ -360,8 +362,20 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       }
       x.putImageData(im,0,0);
     }
+    // アップ・引き（2026-12-16 ユーザー「選んだ写真を回転して、縮小やズームできるように」）。大きさはそのまま、中身だけ拡大・縮小。引きのまわりは白
+    var z=item.zm||1, px=item.px||0, py=item.py||0;
+    if(Math.abs(z-1)>0.001||px||py){
+      var o=document.createElement('canvas'); o.width=c.width; o.height=c.height;
+      var ox=o.getContext('2d'); ox.fillStyle='#fff'; ox.fillRect(0,0,o.width,o.height);
+      ox.imageSmoothingQuality='high';
+      var dw=c.width*z, dh=c.height*z;
+      ox.drawImage(c,(c.width-dw)/2+px*c.width,(c.height-dh)/2+py*c.height,dw,dh);
+      return o;
+    }
     return c;
   }
+  // 動かせる範囲：アップの時は写真の外（白）が見えない所まで、引きの時は写真が枠からはみ出さない所まで
+  function clampPan(w){ var m=Math.abs((w.zm||1)-1)/2; w.px=Math.max(-m,Math.min(m,w.px||0)); w.py=Math.max(-m,Math.min(m,w.py||0)); }
 
   // ---- 出品の写真の箱 ----
   var tray=[]; // {base:canvas, adj:{b,c,s,t}, rot, thumb:dataURL}
@@ -373,7 +387,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     var dis=busy?' disabled':'';
     $('grid').innerHTML=tray.map(function(p,i){
       return '<div class="pc"><div class="ph"><img src="'+p.thumb+'" alt=""><button class="tap" data-e="'+i+'" aria-label="色味を整える"'+dis+'></button><span class="n'+(i===0?' first':'')+'">'+(i===0?'表紙':(i+1))+'</span>'+
-        (!isZero(p.adj)||p.rot?'<span class="ed">調整済</span>':'')+'</div><div class="pbt">'+
+        (!isZero(p.adj)||p.rot||(p.zm&&p.zm!==1)?'<span class="ed">調整済</span>':'')+'</div><div class="pbt">'+
         (i>0?'<button class="l" data-l="'+i+'" aria-label="'+(i+1)+'枚目を前へ動かす"'+dis+'>←前へ</button>':'<span></span>')+'<button class="x" data-x="'+i+'" aria-label="'+(i+1)+'枚目を外す"'+dis+'>×外す</button></div></div>';
     }).join('');
     [].forEach.call($('grid').querySelectorAll('[data-x]'),function(b){ b.onclick=function(){ if(busy) return; tray.splice(+b.dataset.x,1); draw(); }; });
@@ -542,9 +556,10 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
   var KEYS=['b','c','s','t'];
   function openAdj(i){
     adjIdx=i; var it=tray[i];
-    adjWork={base:it.base,adj:Object.assign({},it.adj),rot:it.rot||0};
+    adjWork={base:it.base,adj:Object.assign({},it.adj),rot:it.rot||0,zm:it.zm||1,px:it.px||0,py:it.py||0};
+    $('a_z').value=adjWork.zm; $('o_z').textContent=adjWork.zm.toFixed(1)+'倍';
     KEYS.forEach(function(k){ $('a_'+k).value=adjWork.adj[k]; $('o_'+k).textContent=adjWork.adj[k]; });
-    $('adTitle').textContent=(i===0?'表紙':(i+1)+'枚目')+'の明るさ・色味';
+    $('adTitle').textContent=(i===0?'表紙':(i+1)+'枚目')+'の色味・回転・アップ';
     $('sAdj').hidden=false; document.body.style.overflow='hidden';
     preview();
   }
@@ -558,11 +573,20 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
   KEYS.forEach(function(k){
     $('a_'+k).addEventListener('input',function(){ adjWork.adj[k]=+this.value; $('o_'+k).textContent=this.value; preview(); });
   });
+  $('a_z').addEventListener('input',function(){ adjWork.zm=+this.value; $('o_z').textContent=adjWork.zm.toFixed(1)+'倍'; clampPan(adjWork); preview(); });
+  (function(){ // 写真を指で動かす
+    var cv=$('adjCanvas'), last=null;
+    cv.style.touchAction='none';
+    cv.addEventListener('pointerdown',function(e){ if(!adjWork) return; last={x:e.clientX,y:e.clientY}; try{ cv.setPointerCapture(e.pointerId); }catch(_){} });
+    cv.addEventListener('pointermove',function(e){ if(!last||!adjWork) return; var r=cv.getBoundingClientRect(); if(!r.width||!r.height) return;
+      adjWork.px=(adjWork.px||0)+(e.clientX-last.x)/r.width; adjWork.py=(adjWork.py||0)+(e.clientY-last.y)/r.height; last={x:e.clientX,y:e.clientY}; clampPan(adjWork); preview(); });
+    var up=function(){ last=null; }; cv.addEventListener('pointerup',up); cv.addEventListener('pointercancel',up);
+  })();
   function closeAdj(){ $('sAdj').hidden=true; document.body.style.overflow=''; adjIdx=-1; adjWork=null; }
   $('adBack').onclick=closeAdj;
-  $('adRot').onclick=function(){ adjWork.rot=((adjWork.rot||0)+90)%360; preview(); };
-  $('adReset').onclick=function(){ adjWork.adj=Object.assign({},ZERO); adjWork.rot=0; KEYS.forEach(function(k){ $('a_'+k).value=0; $('o_'+k).textContent=0; }); preview(); };
-  $('adDone').onclick=function(){ var it=tray[adjIdx]; it.adj=Object.assign({},adjWork.adj); it.rot=adjWork.rot; refreshThumb(it); closeAdj(); draw(); };
+  $('adRot').onclick=function(){ adjWork.rot=((adjWork.rot||0)+90)%360; adjWork.px=0; adjWork.py=0; preview(); };
+  $('adReset').onclick=function(){ adjWork.adj=Object.assign({},ZERO); adjWork.rot=0; adjWork.zm=1; adjWork.px=0; adjWork.py=0; $('a_z').value=1; $('o_z').textContent='1.0倍'; KEYS.forEach(function(k){ $('a_'+k).value=0; $('o_'+k).textContent=0; }); preview(); };
+  $('adDone').onclick=function(){ var it=tray[adjIdx]; it.adj=Object.assign({},adjWork.adj); it.rot=adjWork.rot; it.zm=adjWork.zm; it.px=adjWork.px; it.py=adjWork.py; refreshThumb(it); closeAdj(); draw(); };
   $('adAll').onclick=function(){
     var a=Object.assign({},adjWork.adj), me=adjIdx;
     ld(true,'全部の写真に入れています…');
