@@ -1452,8 +1452,9 @@ function renderArrange() {
       tile.className = 'atile' + (picked ? ' picked' : '');
       tile.appendChild(srcButton(g[0], `${gi + 1}枚目の写真`, gi + 1, out ? out.url : null, out && out.stale));
       tile.appendChild(pickBtn(gi));
-      // 1枚の写真も、うしろの写真を取りこんでまとめ写真にできる（2026-12-09）
-      if (sizeLimit(groups, gi) > 1) {
+      // 1枚の写真の下の「1枚 ＋」（うしろの写真を取りこむ）は外した（2026-12-16 ユーザー「写真の下の1枚っていうタブいらない。謎機能すぎる」）。
+      // まとめ写真の枚数は、まとめ写真の見出しの − ＋ で変える
+      if (false && sizeLimit(groups, gi) > 1) {
         const bar = document.createElement('div');
         bar.className = 'tilesplit';
         bar.appendChild(splitCtl(groups, gi));
