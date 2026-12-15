@@ -291,7 +291,11 @@ async function renderPanel(item, w, h) {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   const { sx, sy, sw, sh } = srcRect(bmp.width, bmp.height, w, h, item);
-  ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, w, h);
+  // 引きの時は写真の外が枠に入るので、白で塗ってから写真のある所だけ描く（Safari は写真の外を指すと描かないことがある）
+  const k = w / sw;
+  const x0 = Math.max(0, sx), y0 = Math.max(0, sy), x1 = Math.min(bmp.width, sx + sw), y1 = Math.min(bmp.height, sy + sh);
+  if (x0 > sx + 0.01 || y0 > sy + 0.01 || x1 < sx + sw - 0.01 || y1 < sy + sh - 0.01) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); }
+  ctx.drawImage(bmp, x0, y0, x1 - x0, y1 - y0, (x0 - sx) * k, (y0 - sy) * k, (x1 - x0) * k, (y1 - y0) * k);
   try { bmp.close(); } catch (_) {}
   const img = ctx.getImageData(0, 0, w, h);
   apply(img.data, w, h, item.params, state.bright, state.pink, state.mode, currentDelta(), currentSat());
@@ -305,8 +309,9 @@ function cropRect(bw, bh, w, h, crop) {
   const scale = Math.max(w / bw, h / bh) * z;
   const sw = w / scale, sh = h / scale;
   const cx = crop ? crop.cx : 0.5, cy = crop ? crop.cy : 0.5;
-  const sx = Math.min(bw - sw, Math.max(0, cx * bw - sw / 2));
-  const sy = Math.min(bh - sh, Math.max(0, cy * bh - sh / 2));
+  // z が 1 より小さい＝引き（2026-12-15）。写真が枠より小さくなった向きは真ん中に置き、まわりは白
+  const sx = sw >= bw ? (bw - sw) / 2 : Math.min(bw - sw, Math.max(0, cx * bw - sw / 2));
+  const sy = sh >= bh ? (bh - sh) / 2 : Math.min(bh - sh, Math.max(0, cy * bh - sh / 2));
   return { sx, sy, sw, sh, scale };
 }
 
@@ -1412,9 +1417,9 @@ function renderArrange() {
       w.className = 'wbbadge'; w.textContent = '白抜き';
       b.appendChild(w);
     }
-    if (it.fcrop || it.crop.z > 1.001) {
+    if (it.fcrop || Math.abs(it.crop.z - 1) > 0.001) {
       const z = document.createElement('span');
-      z.className = 'zbadge'; z.textContent = it.fcrop ? '切り取り' : 'アップ';
+      z.className = 'zbadge'; z.textContent = it.fcrop ? '切り取り' : it.crop.z < 1 ? '引き' : 'アップ';
       b.appendChild(z);
     }
   };
@@ -1422,7 +1427,7 @@ function renderArrange() {
     const it = state.items[state.order[pos]];
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'src' + (state.selected === pos ? ' sel' : '') + (it.fcrop || it.crop.z > 1.001 ? ' zoomed' : '') + (url ? '' : ' pending') + (stale ? ' stale' : '');
+    b.className = 'src' + (state.selected === pos ? ' sel' : '') + (it.fcrop || Math.abs(it.crop.z - 1) > 0.001 ? ' zoomed' : '') + (url ? '' : ' pending') + (stale ? ' stale' : '');
     b.setAttribute('aria-label', label);
     if (url) {
       const img = document.createElement('img');
@@ -1447,7 +1452,6 @@ function renderArrange() {
       tile.className = 'atile' + (picked ? ' picked' : '');
       tile.appendChild(srcButton(g[0], `${gi + 1}枚目の写真`, gi + 1, out ? out.url : null, out && out.stale));
       tile.appendChild(pickBtn(gi));
-      tile.appendChild(wbMini(state.order[g[0]], '✨ 白抜き'));
       // 1枚の写真も、うしろの写真を取りこんでまとめ写真にできる（2026-12-09）
       if (sizeLimit(groups, gi) > 1) {
         const bar = document.createElement('div');
@@ -1495,8 +1499,8 @@ function renderArrange() {
       const it = state.items[state.order[pos]];
       const cell = document.createElement('div');
       cell.className = 'acell';
-      cell.append(srcButton(pos, `${gi + 1}枚目のまとめ写真に入る写真`, null, it.pt ? it.pt.url : null, it.pt && it.pt.key !== itemKey(it)),
-        wbMini(state.order[pos], '✨ 白抜き'));
+      // 写真ごとの白抜きボタンは外した（2026-12-15 ユーザー「それぞれの写真の下に白抜きのタブはいらない」）。1枚だけは写真を選んで下の操作から
+      cell.append(srcButton(pos, `${gi + 1}枚目のまとめ写真に入る写真`, null, it.pt ? it.pt.url : null, it.pt && it.pt.key !== itemKey(it)));
       row.appendChild(cell);
     });
     sec.append(row);
@@ -1663,6 +1667,11 @@ function openEditor() {
   els.frame.style.width = editor.fw + 'px';
   els.frame.style.height = editor.fh + 'px';
   els.editImg.src = URL.createObjectURL(it.src);
+  // 引き（2026-12-15 ユーザー「ズームアウトもできるように。分割した時に写真全体が見えないものがある」）。
+  // 写真全体が枠に収まる倍率の少し下まで下げられる
+  const cover = Math.max(editor.fw / it.w, editor.fh / it.h), contain = Math.min(editor.fw / it.w, editor.fh / it.h);
+  editor.zmin = Math.max(0.2, Math.floor(contain / cover * 0.9 * 100) / 100);
+  els.zoom.min = editor.zmin;
   els.zoom.value = editor.crop.z;
   const tt = els.editor.querySelector('.etitle');
   if (tt) tt.textContent = it.fcrop ? '切り取りは解除して、正方形のアップで合わせます（OKで確定）' : '指で動かして、見せたいところに合わせる';
@@ -1720,7 +1729,7 @@ function initEditor() {
     if (pts.size === 2 && pinch) {
       const [a, b] = [...pts.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      editor.crop.z = Math.min(4, Math.max(1, pinch.z * d / pinch.d));
+      editor.crop.z = Math.min(4, Math.max(editor.zmin || 1, pinch.z * d / pinch.d));
       els.zoom.value = editor.crop.z;
     } else if (pts.size === 1) {
       const { scale } = cropRect(it.w, it.h, editor.fw, editor.fh, editor.crop);
@@ -2133,7 +2142,7 @@ function buildCompact() {
   try { det.open = localStorage.getItem('mp-more') === '1'; } catch (_) {}
   det.addEventListener('toggle', () => { try { localStorage.setItem('mp-more', det.open ? '1' : '0'); } catch (_) {} });
   const h = document.querySelector('#work .h2 + .hint2');
-  if (h) h.textContent = '写真をタップして選び、もう1枚をタップすると入れ替わります（下の帯で「移す」にもできます）。選ぶと下に「アップ・切り取り・回転・外す」が出ます。';
+  if (h) h.textContent = '写真をタップして選び、もう1枚をタップすると入れ替わります（下の帯で「移す」にもできます）。選ぶと下に「アップ・引き・切り取り・回転・外す」が出ます。';
   if (els.status) els.status.classList.add('sronly');   // お知らせは下の帯に出るので、この1行は場所を取らない（読み上げ用に残す）
 }
 
