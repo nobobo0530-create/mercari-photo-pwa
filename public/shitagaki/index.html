@@ -33,6 +33,14 @@ main{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
 .mode{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0 4px}
 .mode button{border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:11px 6px;font-size:14px;font-weight:800}
 .mode button.on{border-color:var(--acc);background:var(--acc);color:#fff}
+/* 実寸（2026-12-15 ユーザー「洋服・バッグ・小物でタッチすると総丈などが出てきて、数字だけ入れれる形に」） */
+.mode.ms3{grid-template-columns:1fr 1fr 1fr;margin-top:0}
+.msgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.msf{display:flex;align-items:center;gap:6px;background:var(--card);border:1.5px solid var(--line);border-radius:12px;padding:4px 10px;min-width:0}
+.msf span{font-size:13px;font-weight:800;color:var(--sub);white-space:nowrap}
+.msf input{flex:1;min-width:0;width:100%;border:0;background:transparent;color:var(--ink);font-size:17px;padding:8px 0;text-align:right}
+.msf input:focus{outline:none}.msf:focus-within{border-color:var(--acc)}
+.msf em{font-style:normal;color:var(--sub);font-size:13px}
 .replist{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
 .rp{position:relative;border:2px solid var(--line);border-radius:12px;padding:0;background:var(--card);overflow:hidden;text-align:left;color:var(--ink)}
 .rp img,.rp .noi{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:#fff}
@@ -187,6 +195,10 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     <label class="f" for="price">値段（空なら売上管理アプリの値段）</label>
     <input class="t" id="price" inputmode="numeric" placeholder="例：29800" autocomplete="off">
     <p class="hint" id="priceMsg" aria-live="polite"></p>
+    <label class="f">実寸（測っていれば。数字だけ）</label>
+    <div class="mode ms3" id="msType"><button type="button" data-t="洋服">洋服</button><button type="button" data-t="バッグ">バッグ</button><button type="button" data-t="小物類">小物</button></div>
+    <div id="msBox" class="msgrid" hidden></div>
+    <p class="hint" id="msHint" hidden>入れた数字は出品文の採寸にそのまま入ります。空の所は書きません。</p>
     <p class="hint">送ると、Mac が在庫からこの商品を探して管理番号を結びつけ、売上管理アプリの出品文とタイトルを入れて、メルカリの<b>下書き</b>に保存します（出品はしません）。</p>
     </div>
   </section>
@@ -371,6 +383,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     $('cnt').textContent=tray.length+'/'+MAX+'枚';
     $('pickBtn').disabled=full||busy; $('splitBtn').disabled=full||busy;
     ['memo','price','mNew','mRep'].forEach(function(id){ if($(id)) $(id).disabled=busy; });
+    [].forEach.call(document.querySelectorAll('#msType button,#msBox input'),function(el){ el.disabled=busy; });
     drawGo();
   }
   // 下のボタンの文字。値段は readPrice の結果（欄の下の表示・送る中身と同じ物）
@@ -576,6 +589,35 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       return api('POST',{action:'photo',rid:rid,n:0,data:c.toDataURL('image/jpeg',0.8).split(',')[1]});
     }).then(function(){ return true; }).catch(function(){ return false; });
   }
+  // ---- 実寸（2026-12-15）。項目と言い方は売上管理アプリの採寸（item.measure）と同じ ----
+  var MS={'洋服':[['totalLength','総丈'],['length','着丈'],['chest','身幅'],['shoulder','肩幅'],['sleeve','袖丈'],['yuki','ゆき丈']],
+          'バッグ':[['h','タテ'],['w','ヨコ'],['d','マチ'],['handle','持ち手'],['strapMax','ショルダー']],
+          '小物類':[['h','タテ'],['w','ヨコ'],['d','マチ']]};
+  var msType='', msVal={};
+  function msNum(v){ v=String(v||'').replace(/[０-９．]/g,function(c){ return String.fromCharCode(c.charCodeAt(0)-0xFEE0); }).replace(/[^0-9.]/g,''); var n=parseFloat(v); return (n>0&&n<1000)?String(Math.round(n*10)/10):''; }
+  function msDraw(){
+    if(!$('msType')) return;
+    [].forEach.call($('msType').querySelectorAll('button'),function(b){ b.classList.toggle('on',b.dataset.t===msType); });
+    var box=$('msBox'); box.hidden=!msType; $('msHint').hidden=!msType; box.innerHTML='';
+    if(!msType) return;
+    MS[msType].forEach(function(f){
+      var l=document.createElement('label'); l.className='msf';
+      l.innerHTML='<span>'+f[1]+'</span><input inputmode="decimal" autocomplete="off" enterkeyhint="next"><em>cm</em>';
+      var inp=l.querySelector('input'); inp.value=msVal[msType+'.'+f[0]]||''; inp.disabled=busy;
+      inp.oninput=function(){ msVal[msType+'.'+f[0]]=inp.value; };
+      box.appendChild(l);
+    });
+  }
+  function msRead(){
+    if(!msType) return null;
+    var o={type:msType}, n=0;
+    MS[msType].forEach(function(f){ var v=msNum(msVal[msType+'.'+f[0]]); if(v){ o[f[0]]=v; n++; } });
+    return n?o:null;
+  }
+  if($('msType')) [].forEach.call($('msType').querySelectorAll('button'),function(b){
+    b.onclick=function(){ if(busy) return; msType=(msType===b.dataset.t)?'':b.dataset.t; msDraw(); };
+  });
+
   $('go').onclick=function(){
     if(busy||!tray.length) return;
     // 値段・メモ・入れ替え先は、押した時の物を使う（送っている間は欄も止める）。値段が読めない時は送らない
@@ -598,9 +640,10 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       var body={action:'submit',rid:rid,count:n,memo:memo,price:pr.value,thumb:th};
       if(rep&&target) body.replaceOf=target;
       if(hasRef) body.ref=1;
+      if(!rep){ var ms=msRead(); if(ms) body.measure=ms; }
       return api('POST',body);
     }).then(function(){
-      tray=[]; refBlob=null; $('memo').value=''; $('price').value=''; repForget(); setMode(false);
+      tray=[]; refBlob=null; $('memo').value=''; $('price').value=''; msType=''; msVal={}; msDraw(); repForget(); setMode(false);
       busy=false; sentAt=Date.now(); drawPrice(); draw(); $('go').textContent='✅ 受け付けました'; setTimeout(draw,2500);
       // 続けて次の下書きの写真を選べるように（前のが終わるのを待たなくてよい。Mac が順番に作る）
       if($('nextBox')) $('nextBox').hidden=false;
