@@ -636,7 +636,8 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     var next=function(){ if(i>=n) return Promise.resolve(); $('go').textContent='写真を送っています '+(i+1)+'/'+n+'…'; return sendOne(rid,i).then(function(){ i++; return next(); }); };
     next().then(function(){ return sendRef(rid).then(function(ok){ hasRef=ok; }); }).then(function(){
       $('go').textContent='受け付けています…';
-      var th=''; try{ var c=render(tray[0],200); th=c.toDataURL('image/jpeg',0.6); if(th.length>20000) th=''; }catch(e){}
+      // 一覧の小さい写真。柄の細かい写真は20KBを超えて付かなかった（2026-12-16 ユーザー「順番待ちのやつが、写真入ってない」）ので、小さく・粗くして入るまで試す
+      var th=''; try{ [[200,0.6],[200,0.45],[160,0.45],[120,0.4]].some(function(z){ th=render(tray[0],z[0]).toDataURL('image/jpeg',z[1]); return th.length<=20000; }); if(th.length>20000) th=''; }catch(e){ th=''; }
       var body={action:'submit',rid:rid,count:n,memo:memo,price:pr.value,thumb:th};
       if(rep&&target) body.replaceOf=target;
       if(hasRef) body.ref=1;
