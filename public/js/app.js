@@ -294,8 +294,18 @@ async function renderPanel(item, w, h) {
   // 引きの時は写真の外が枠に入るので、白で塗ってから写真のある所だけ描く（Safari は写真の外を指すと描かないことがある）
   const k = w / sw;
   const x0 = Math.max(0, sx), y0 = Math.max(0, sy), x1 = Math.min(bmp.width, sx + sw), y1 = Math.min(bmp.height, sy + sh);
-  if (x0 > sx + 0.01 || y0 > sy + 0.01 || x1 < sx + sw - 0.01 || y1 < sy + sh - 0.01) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); }
-  ctx.drawImage(bmp, x0, y0, x1 - x0, y1 - y0, (x0 - sx) * k, (y0 - sy) * k, (x1 - x0) * k, (y1 - y0) * k);
+  const tilt = (item.crop && item.crop.a) || 0;
+  if (tilt) {
+    // 傾きの直し（2026-12-17）。枠の真ん中を軸に回す。四隅に出る写真の外は白
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+    ctx.save();
+    ctx.translate(w / 2, h / 2); ctx.rotate(tilt * Math.PI / 180); ctx.scale(k, k); ctx.translate(-(sx + sw / 2), -(sy + sh / 2));
+    ctx.drawImage(bmp, 0, 0);
+    ctx.restore();
+  } else {
+    if (x0 > sx + 0.01 || y0 > sy + 0.01 || x1 < sx + sw - 0.01 || y1 < sy + sh - 0.01) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); }
+    ctx.drawImage(bmp, x0, y0, x1 - x0, y1 - y0, (x0 - sx) * k, (y0 - sy) * k, (x1 - x0) * k, (y1 - y0) * k);
+  }
   try { bmp.close(); } catch (_) {}
   const img = ctx.getImageData(0, 0, w, h);
   apply(img.data, w, h, item.params, state.bright, state.pink, state.mode, currentDelta(), currentSat());
@@ -529,7 +539,7 @@ function lookKey() { return `${state.mode}|${state.bright}|${state.pink}|${curre
 function itemKey(it) {
   const c = it.crop, f = it.fcrop;
   const fk = f ? `f${f.x.toFixed(4)},${f.y.toFixed(4)},${f.w.toFixed(4)},${f.h.toFixed(4)}` : '';
-  return `${lookKey()}|r${it.rot || 0}w${it.wb ? 1 : 0}s${it.src.size}${fk}:${c.cx.toFixed(3)},${c.cy.toFixed(3)},${c.z.toFixed(2)}`;
+  return `${lookKey()}|r${it.rot || 0}w${it.wb ? 1 : 0}s${it.src.size}${fk}:${c.cx.toFixed(3)},${c.cy.toFixed(3)},${c.z.toFixed(2)},a${(c.a || 0).toFixed(1)}`;
 }
 
 // まとめ写真の中の写真を、仕上がりの色味で小さく作る（2026-12-09。1つの画面にまとめるため）
@@ -567,7 +577,7 @@ function groupKey(g, gi) {
   return look + '|' + g.map((pos) => {
     const id = state.order[pos], c = state.items[id].crop, f = state.items[id].fcrop;
     const fk = f ? `f${f.x.toFixed(4)},${f.y.toFixed(4)},${f.w.toFixed(4)},${f.h.toFixed(4)}` : '';
-    return `${id}r${state.items[id].rot || 0}w${state.items[id].wb ? 1 : 0}${fk}:${c.cx.toFixed(3)},${c.cy.toFixed(3)},${c.z.toFixed(2)}`;
+    return `${id}r${state.items[id].rot || 0}w${state.items[id].wb ? 1 : 0}${fk}:${c.cx.toFixed(3)},${c.cy.toFixed(3)},${c.z.toFixed(2)},a${(c.a || 0).toFixed(1)}`;
   }).join(';');
 }
 
@@ -1417,9 +1427,9 @@ function renderArrange() {
       w.className = 'wbbadge'; w.textContent = '白抜き';
       b.appendChild(w);
     }
-    if (it.fcrop || Math.abs(it.crop.z - 1) > 0.001) {
+    if (it.fcrop || Math.abs(it.crop.z - 1) > 0.001 || it.crop.a) {
       const z = document.createElement('span');
-      z.className = 'zbadge'; z.textContent = it.fcrop ? '切り取り' : it.crop.z < 1 ? '引き' : 'アップ';
+      z.className = 'zbadge'; z.textContent = it.fcrop ? '切り取り' : it.crop.z < 1 ? '引き' : Math.abs(it.crop.z - 1) > 0.001 ? 'アップ' : '傾き';
       b.appendChild(z);
     }
   };
@@ -1427,7 +1437,7 @@ function renderArrange() {
     const it = state.items[state.order[pos]];
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'src' + (state.selected === pos ? ' sel' : '') + (it.fcrop || Math.abs(it.crop.z - 1) > 0.001 ? ' zoomed' : '') + (url ? '' : ' pending') + (stale ? ' stale' : '');
+    b.className = 'src' + (state.selected === pos ? ' sel' : '') + (it.fcrop || Math.abs(it.crop.z - 1) > 0.001 || it.crop.a ? ' zoomed' : '') + (url ? '' : ' pending') + (stale ? ' stale' : '');
     b.setAttribute('aria-label', label);
     if (url) {
       const img = document.createElement('img');
@@ -1674,6 +1684,7 @@ function openEditor() {
   editor.zmin = Math.max(0.2, Math.floor(contain / cover * 0.9 * 100) / 100);
   els.zoom.min = editor.zmin;
   els.zoom.value = editor.crop.z;
+  if (els.tilt) els.tilt.value = editor.crop.a || 0;
   const tt = els.editor.querySelector('.etitle');
   if (tt) tt.textContent = it.fcrop ? '切り取りは解除して、正方形のアップで合わせます（OKで確定）' : '指で動かして、見せたいところに合わせる';
   els.editor.hidden = false;
@@ -1685,8 +1696,14 @@ function drawEditor() {
   const { sx, sy, scale } = cropRect(it.w, it.h, editor.fw, editor.fh, editor.crop);
   els.editImg.style.width = it.w * scale + 'px';
   els.editImg.style.height = it.h * scale + 'px';
-  els.editImg.style.transform = `translate(${-sx * scale}px, ${-sy * scale}px)`;
+  const { sw, sh } = cropRect(it.w, it.h, editor.fw, editor.fh, editor.crop);
+  const a = editor.crop.a || 0;
+  // 回す軸は枠の真ん中（仕上がりと同じ）
+  els.editImg.style.transformOrigin = `${(sx + sw / 2) * scale}px ${(sy + sh / 2) * scale}px`;
+  els.editImg.style.transform = `translate(${-sx * scale}px, ${-sy * scale}px)` + (a ? ` rotate(${a}deg)` : '');
   els.zoomVal.textContent = `${editor.crop.z.toFixed(1)}倍`;
+  if (els.tiltVal) els.tiltVal.textContent = a ? `${a > 0 ? '右' : '左'}に${Math.abs(a).toFixed(1)}度` : 'まっすぐ';
+  if (els.egrid) els.egrid.hidden = !a && !editor.tiltTouch;
 }
 
 function clampCrop() {
@@ -1744,9 +1761,49 @@ function initEditor() {
   f.addEventListener('pointerup', end);
   f.addEventListener('pointercancel', end);
   els.zoom.addEventListener('input', (e) => { editor.crop.z = +e.target.value; clampCrop(); drawEditor(); });
-  $('#edit-reset').addEventListener('click', () => { editor.crop = { cx: 0.5, cy: 0.5, z: 1 }; els.zoom.value = 1; drawEditor(); });
+  $('#edit-reset').addEventListener('click', () => { editor.crop = { cx: 0.5, cy: 0.5, z: 1 }; els.zoom.value = 1; if (els.tilt) els.tilt.value = 0; drawEditor(); });
+  buildTilt();
   $('#edit-ok').addEventListener('click', () => closeEditor(true));
   $('#edit-cancel').addEventListener('click', () => closeEditor(false));
+}
+
+// 傾きの直し（2026-12-17 ユーザー「写真の傾きも手動で少し直せるようにしたい」）。
+// 古い index.html でも動くよう、つまみと方眼は JS で足す。角度は crop.a（度、右回りが＋、±10度）
+function buildTilt() {
+  if (els.tilt || !els.zoom) return;
+  const zl = els.zoom.closest('label') || els.zoom.parentNode;
+  const box = document.createElement('div');
+  box.className = 'slider ezoom';
+  box.style.marginTop = '6px';
+  box.innerHTML = `<span>傾き（まっすぐに直す） <b id="tilt-val">まっすぐ</b></span>
+    <div style="display:flex;align-items:center;gap:8px">
+      <button type="button" class="ghost" data-t="-0.2" style="flex:none;width:44px;padding:8px 0" aria-label="左に少し回す">↺</button>
+      <input id="tilt" type="range" min="-10" max="10" step="0.1" value="0" style="flex:1;min-width:0">
+      <button type="button" class="ghost" data-t="0.2" style="flex:none;width:44px;padding:8px 0" aria-label="右に少し回す">↻</button>
+    </div>`;
+  zl.after(box);
+  els.tilt = box.querySelector('#tilt');
+  els.tiltVal = box.querySelector('#tilt-val');
+  const set = (v) => {
+    v = Math.round(Math.max(-10, Math.min(10, v)) * 10) / 10;
+    if (Math.abs(v) < 0.05) v = 0;
+    if (v) editor.crop.a = v; else delete editor.crop.a;
+    els.tilt.value = v;
+    drawEditor();
+  };
+  els.tilt.addEventListener('input', (e) => set(+e.target.value));
+  const touch = (on) => { editor.tiltTouch = on; drawEditor(); };
+  els.tilt.addEventListener('pointerdown', () => touch(true));
+  ['pointerup', 'pointercancel', 'change'].forEach((ev) => els.tilt.addEventListener(ev, () => touch(false)));
+  box.querySelectorAll('button[data-t]').forEach((b) => b.addEventListener('click', () => set((editor.crop.a || 0) + +b.dataset.t)));
+  // 方眼（まっすぐの目安）。傾けている間だけ出す
+  const g = document.createElement('div');
+  g.hidden = true;
+  g.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:1;'
+    + 'background-image:linear-gradient(to right, rgba(220,80,110,.45) 1px, transparent 1px),linear-gradient(to bottom, rgba(220,80,110,.45) 1px, transparent 1px);'
+    + 'background-size:25% 25%;background-position:-1px -1px';
+  els.frame.appendChild(g);
+  els.egrid = g;
 }
 
 // ---------- 自由な切り取り ----------
