@@ -379,7 +379,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
 
   // ---- 出品の写真の箱 ----
   var tray=[]; // {base:canvas, adj:{b,c,s,t}, rot, thumb:dataURL}
-  var busy=false;
+  var busy=false, recvShort=0, goConfirm=-1;   // recvShort：渡されたのに受け取れなかった写真の数。goConfirm：写真が足りない時の「もう一度押す」の確かめ
   function refreshThumb(it){ it.thumb=render(it,360).toDataURL('image/jpeg',0.8); }
   var sentAt=0;
   function draw(){
@@ -653,6 +653,14 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       try{ $('price').scrollIntoView({block:'center'}); }catch(e){}
       return;
     }
+    // 写真が足りないかもしれない時は、もう一度押してもらってから送る（2026-12-17 写真1枚だけの下書きが2回できたため）
+    var warn=recvShort?('写真'+recvShort+'枚を受け取れていません'):(!rep&&tray.length===1?'写真が1枚だけです':'');
+    if(warn&&goConfirm!==tray.length){
+      goConfirm=tray.length;
+      msgBox(warn+'。足りない時は、下書き作成の画面に戻って「下書きに保存」をもう一度押してください。');
+      $('go').textContent='⚠️ '+warn+'。もう一度押すと、このまま送ります';
+      return;
+    }
     var memo=rep?'':$('memo').value.trim();
     msgBox('');   // 前の知らせ（値段の直しなど）を消す
     busy=true; $('go').disabled=true; draw();
@@ -665,10 +673,11 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       var body={action:'submit',rid:rid,count:n,memo:memo,price:pr.value,thumb:th};
       if(rep&&target) body.replaceOf=target;
       if(hasRef) body.ref=1;
+      if(warn) body.few=1;   // 足りないのを分かって送った印（Mac は、この印の無い1枚だけの依頼は作らない）
       if(!rep){ var ms=msRead(); if(ms) body.measure=ms; }
       return api('POST',body);
     }).then(function(){
-      tray=[]; refBlob=null; $('memo').value=''; $('price').value=''; msType=''; msVal={}; msDraw(); repForget(); setMode(false);
+      tray=[]; refBlob=null; recvShort=0; goConfirm=-1; $('memo').value=''; $('price').value=''; msType=''; msVal={}; msDraw(); repForget(); setMode(false);
       busy=false; sentAt=Date.now(); drawPrice(); draw(); $('go').textContent='✅ 受け付けました'; setTimeout(draw,2500);
       // 続けて次の下書きの写真を選べるように（前のが終わるのを待たなくてよい。Mac が順番に作る）
       if($('nextBox')) $('nextBox').hidden=false;
@@ -865,25 +874,51 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
   document.addEventListener('visibilitychange',function(){ if(!document.hidden) load(); });
   load(); draw(); drawPrice();
   if(repSaved()){ repTarget=repSaved(); setMode(true); repTarget=repSaved(); drawRep(); draw(); }
-  // メルカリ写真の仕上がり写真を受け取る（IndexedDB 'draftHandoff'）。受け取ったら箱から消す
+  // メルカリ写真の仕上がり写真を受け取る（IndexedDB 'draftHandoff'）。
+  // 箱を空にするのは、写真を全部この画面のメモリに写し終えてから。iPhone は箱から消すと、まだ読んでいない写真も読めなくなり、
+  // 1枚目しか入らない下書きができた（2026-12-13 バーバリーのトレンチ、2026-12-17 バーバリーズのミニボストン）。
+  // 受け取れた数が渡された数より少ない時は、そのまま送らせない（recvShort）
+  function toMem(x){
+    if(!x) return Promise.resolve(null);
+    if(x instanceof ArrayBuffer) return Promise.resolve(new Blob([x],{type:'image/jpeg'}));
+    if(typeof Blob!=='undefined'&&x instanceof Blob){
+      if(x.arrayBuffer) return x.arrayBuffer().then(function(b){ return new Blob([b],{type:x.type||'image/jpeg'}); });
+      return new Promise(function(ok,ng){ var fr=new FileReader(); fr.onload=function(){ ok(new Blob([fr.result],{type:x.type||'image/jpeg'})); }; fr.onerror=ng; fr.readAsArrayBuffer(x); });
+    }
+    return Promise.resolve(null);
+  }
+  function loadRetry(b,t){ return loadBitmap(b).catch(function(e){ if((t||0)>=2) throw e; return new Promise(function(r){ setTimeout(r,400); }).then(function(){ return loadRetry(b,(t||0)+1); }); }); }
   try{
     var oq=indexedDB.open('draftHandoff',1);
     oq.onupgradeneeded=function(){ oq.result.createObjectStore('x'); };
     oq.onsuccess=function(){
-      var db=oq.result, tx=db.transaction('x','readwrite'), st=tx.objectStore('x'), g=st.get('photos');
-      // 採寸の物差し用の白抜き前の写真（無ければ空）。出品の写真には入れず、送る時に別に添える
-      try{ var gr=st.get('ref'); gr.onsuccess=function(){ refBlob=gr.result||null; st.delete('ref'); }; }catch(e){}
-      g.onsuccess=function(){
-        var blobs=(g.result||[]).slice(0,MAX); st.delete('photos');
-        if(!blobs.length){ db.close(); return; }
+      var db=oq.result, tx=db.transaction('x','readonly'), st=tx.objectStore('x'), g=st.get('photos'), gr=st.get('ref'), gn=st.get('n');
+      tx.oncomplete=function(){
+        var raw=(g.result||[]).slice(0,MAX);
+        if(!raw.length){ db.close(); return; }
+        var expect=Math.min(MAX,(+gn.result)||raw.length);
         ld(true,'写真を受け取っています…');
-        var k=0, bad=0;
-        (function next(){
-          // 開けなかった写真は黙って飛ばさず、枚数を知らせる（2026-12-13）
-          if(k>=blobs.length){ ld(false); draw(); db.close(); if(bad) msgBox('写真'+bad+'枚が開けませんでした。戻って選び直してください。'); return; }
-          loadBitmap(blobs[k]).then(function(b){ var it={base:toBase(b),adj:Object.assign({},ZERO),rot:0}; if(b.close) b.close(); refreshThumb(it); if(tray.length<MAX) tray.push(it); })
-            .catch(function(){ bad++; }).then(function(){ k++; next(); });
-        })();
+        // まず全部をメモリに写す（1枚ずつの失敗は null にして数える）
+        Promise.all(raw.map(function(x){ return toMem(x).catch(function(){ return null; }); })).then(function(mems){
+          return toMem(gr.result).catch(function(){ return null; }).then(function(r){ refBlob=r; return mems; });
+        }).then(function(mems){
+          // 写し終えたので箱を空にする
+          try{ var t2=db.transaction('x','readwrite'); t2.objectStore('x').clear(); t2.oncomplete=t2.onerror=function(){ db.close(); }; }catch(e){ try{ db.close(); }catch(_){} }
+          var k=0, got=0;
+          (function next(){
+            if(k>=mems.length){
+              ld(false);
+              recvShort=Math.max(0,expect-got);
+              draw();
+              if(recvShort) msgBox('写真'+expect+'枚のうち'+recvShort+'枚を受け取れませんでした。このまま送ると写真が足りない下書きになります。下書き作成の画面に戻って「下書きに保存」をもう一度押してください。');
+              return;
+            }
+            var m=mems[k];
+            (m?loadRetry(m):Promise.reject(new Error('no')))
+              .then(function(b){ var it={base:toBase(b),adj:Object.assign({},ZERO),rot:0}; if(b.close) b.close(); refreshThumb(it); if(tray.length<MAX){ tray.push(it); got++; } })
+              .catch(function(){}).then(function(){ k++; next(); });
+          })();
+        });
       };
     };
   }catch(e){}

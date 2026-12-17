@@ -822,25 +822,35 @@ function toDraft() {
   if (!ready.length) return;
   const miss = state.outputs.filter((o) => !o.blob).length;
   if (miss) { setStatus(`${miss}枚が仕上がっていないので、下書きに送りませんでした。色味を少し動かして作り直してください`); return; }
+  // 写真は Blob ではなく中身（ArrayBuffer）で渡す。iPhone は箱に入れた Blob を、箱を空にした時に読めなくすることがあり、
+  // 下書きに1枚だけ入った（2026-12-13 バーバリーのトレンチ、2026-12-17 バーバリーズのミニボストン）。枚数 'n' も添えて、受け取る側で数を確かめる
+  if (toDraft.going && Date.now() - toDraft.going < 8000) return;   // 2回押しで2回渡さない
+  toDraft.going = Date.now();
+  Promise.all(ready.map((o) => o.blob.arrayBuffer())).then((bufs) => handOff(ready, bufs), () => { toDraft.going = 0; setStatus('下書きの画面へ渡せませんでした。もう一度押してください'); });
+}
+
+function handOff(ready, bufs) {
   const req = indexedDB.open('draftHandoff', 1);
   req.onupgradeneeded = () => req.result.createObjectStore('x');
-  req.onerror = () => setStatus('下書きの画面へ渡せませんでした。もう一度押してください');
-  req.onsuccess = () => {
+  req.onerror = () => { toDraft.going = 0; setStatus('下書きの画面へ渡せませんでした。もう一度押してください'); };
+  req.onsuccess = async () => {
     const db = req.result;
-    const tx = db.transaction('x', 'readwrite');
-    tx.objectStore('x').put(ready.map((o) => o.blob), 'photos');
-    // 採寸の物差し用に、白抜き前の写真を1枚だけ添える（床の板目＝1枚15cmで Mac が測る。出品の写真には入らない。
-    // 2026-12-10 ユーザー「白抜き前のデータも正面の撮った画像だけでも残しておけばいいかも」）。1枚目の中で最初の白抜き済みの写真
-    let ref = null;
+    // 採寸用の白抜き前の写真も、先に中身にしておく（箱の書き込みの途中で待てないため）
+    let refBuf = null;
     try {
       for (const id of String(ready[0].ids || '').split(',')) {
         const it = state.items[Number(id)];
-        if (it && it.orig && it.orig.src) { ref = it.orig.src; break; }
+        if (it && it.orig && it.orig.src) { refBuf = await it.orig.src.arrayBuffer(); break; }
       }
-    } catch (e) { ref = null; }
-    if (ref) tx.objectStore('x').put(ref, 'ref'); else tx.objectStore('x').delete('ref');
+    } catch (e) { refBuf = null; }
+    const tx = db.transaction('x', 'readwrite');
+    tx.objectStore('x').put(bufs, 'photos');
+    tx.objectStore('x').put(bufs.length, 'n');
+    // 採寸の物差し用に、白抜き前の写真を1枚だけ添える（床の板目＝1枚15cmで Mac が測る。出品の写真には入らない。
+    // 2026-12-10 ユーザー「白抜き前のデータも正面の撮った画像だけでも残しておけばいいかも」）。1枚目の中で最初の白抜き済みの写真
+    if (refBuf) tx.objectStore('x').put(refBuf, 'ref'); else tx.objectStore('x').delete('ref');
     tx.oncomplete = () => { db.close(); location.href = 'shitagaki/'; };
-    tx.onerror = () => setStatus('下書きの画面へ渡せませんでした。もう一度押してください');
+    tx.onerror = () => { toDraft.going = 0; setStatus('下書きの画面へ渡せませんでした。もう一度押してください'); };
   };
 }
 
