@@ -791,7 +791,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       var jobs=j.jobs||[]; JOBS={}; jobs.forEach(function(x){ JOBS[x.id]=x; });
       drawRep();
       if(!jobs.length){ $('jobs').innerHTML='<div class="empty">まだありません。写真を選んで送ると、ここに出ます。</div>'; }
-      else $('jobs').innerHTML=jobs.slice(0,15).map(function(x){
+      else $('jobs').innerHTML=jobs.slice(0,40).map(  /* 2026-12-19 ユーザー「前の下書き見れないの？」：15件→サーバーが残す40件まで */ function(x){
         var r=x.result||{};
         // 仕入れの選び直し中・写真の入れ替え中は「編集中」
         var editing=x.status==='done'&&(x.pickState==='waiting'||jobs.some(function(y){ return y.replaceOf===x.id&&(y.status==='waiting'||y.status==='running'); }));
