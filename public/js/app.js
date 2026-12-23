@@ -837,12 +837,13 @@ function handOff(ready, bufs) {
     const db = req.result;
     // 採寸用の白抜き前の写真も、先に中身にしておく（箱の書き込みの途中で待てないため）
     let refBuf = null;
-    try {
-      for (const id of String(ready[0].ids || '').split(',')) {
-        const it = state.items[Number(id)];
-        if (it && it.orig && it.orig.src) { refBuf = await it.orig.src.arrayBuffer(); break; }
-      }
-    } catch (e) { refBuf = null; }
+    // 1枚目のが無い・読めない時は、ほかの白抜きした写真のを使う（2026-12-24）
+    for (const id of ready.map((o) => String(o.ids || '')).join(',').split(',')) {
+      const it = id === '' ? null : state.items[Number(id)];
+      if (!it || !it.orig || !it.orig.src) continue;
+      try { refBuf = await it.orig.src.arrayBuffer(); if (refBuf && refBuf.byteLength > 1000) break; } catch (e) { /* 次の写真へ */ }
+      refBuf = null;
+    }
     const tx = db.transaction('x', 'readwrite');
     tx.objectStore('x').put(bufs, 'photos');
     tx.objectStore('x').put(bufs.length, 'n');
@@ -867,6 +868,9 @@ async function wbApi(method, body, qs) {
 }
 const blobToB64 = (blob) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = rej; fr.readAsDataURL(blob); });
 function b64ToBlob(b64) { const bin = atob(b64); const a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return new Blob([a], { type: 'image/jpeg' }); }
+// 端末に控えた写真（IndexedDB から読んだ Blob）は、控えを書き替えると iPhone で読めなくなる。白抜き前の写真として残す時は、先に中身をメモリに写す
+// （2026-12-24 アプリを開き直した後に白抜きしたコートで、採寸用の白抜き前の写真が付かず、サイズが空の下書きになった）
+async function memBlob(b) { try { return new Blob([await b.arrayBuffer()], { type: b.type || 'image/jpeg' }); } catch (e) { return b; } }
 async function wbShrink(blob) {
   if (blob.size < 2000000) return blob;
   const bmp = await createImageBitmap(blob);
@@ -1075,7 +1079,7 @@ async function wbApply() {
     try { bmp.close(); } catch (_) {}
     const params = analyze(ctx.getImageData(0, 0, c.width, c.height).data);
     const { src, thumb } = await encodePhoto(c);
-    if (!it.orig) it.orig = { src: it.src, thumb: it.thumb, w: it.w, h: it.h, params: it.params };
+    if (!it.orig) it.orig = { src: await memBlob(it.src), thumb: it.thumb, w: it.w, h: it.h, params: it.params };
     else URL.revokeObjectURL(it.thumb);
     Object.assign(it, { src, thumb, w: c.width, h: c.height, params, wb: 1 });
     // ChatGPT の絵は大きさも置き方も元と違うので、アップ・切り取りは解除する
@@ -1232,7 +1236,7 @@ async function handOpen() {
     const ctx = cv.getContext('2d', { willReadFrequently: true });
     const params = analyze(ctx.getImageData(0, 0, cv.width, cv.height).data);
     const { src, thumb } = await encodePhoto(cv);
-    if (!it.orig) it.orig = { src: it.src, thumb: it.thumb, w: it.w, h: it.h, params: it.params };
+    if (!it.orig) it.orig = { src: await memBlob(it.src), thumb: it.thumb, w: it.w, h: it.h, params: it.params };
     else URL.revokeObjectURL(it.thumb);
     Object.assign(it, { src, thumb, params, wb: 1 });
     setStatus('背景を白くしました。戻す時は、その写真を選んで「白抜きを戻す」');
@@ -2159,7 +2163,7 @@ async function sessRestore() {
       const it = { name: m.name, src: b.src, thumb: await thumbOf(b.src), w: m.w, h: m.h, params: m.params, rot: m.rot || 0, crop: m.crop, sid: m.sid };
       if (m.fcrop) it.fcrop = m.fcrop;
       if (m.wb) it.wb = 1;
-      if (m.hasOrig && b.orig && b.orig.src instanceof Blob) it.orig = { src: b.orig.src, thumb: await thumbOf(b.orig.src), w: b.orig.w, h: b.orig.h, params: b.orig.params };
+      if (m.hasOrig && b.orig && b.orig.src instanceof Blob) it.orig = { src: await memBlob(b.orig.src), thumb: await thumbOf(b.orig.src), w: b.orig.w, h: b.orig.h, params: b.orig.params };
       it._bs = it.src; it._bo = it.orig ? it.orig.src : null;
       items.push(it);
     }
