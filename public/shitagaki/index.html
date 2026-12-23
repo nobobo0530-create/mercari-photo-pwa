@@ -49,6 +49,18 @@ main{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
 .rp.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
 .rp.on::after{content:'✓';position:absolute;right:6px;top:6px;width:24px;height:24px;border-radius:50%;background:var(--acc);color:#fff;display:grid;place-items:center;font-weight:900}
 .repl{margin-top:6px;font-size:13px;font-weight:700;color:var(--acc)}
+/* できた下書きの写真を直す時の、全部の写真にまとめて効くバー（2026-12-23） */
+.gp{background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:8px 12px 6px;margin-bottom:8px;box-shadow:0 -4px 18px rgba(0,0,0,.08)}
+.gp .sl{margin:0;grid-template-columns:4.6em minmax(0,1fr) 2.4em;min-height:36px}
+.gp .sl span{font-size:13px;white-space:nowrap}
+.gp .sl input{height:32px;margin:0;touch-action:pan-x}
+.gph{display:flex;align-items:center;font-size:12px;color:var(--sub);font-weight:700}
+.gph button{margin-left:auto;border:0;background:none;color:var(--acc);font-size:12.5px;font-weight:800;padding:4px 0 4px 12px}
+.gt{display:flex;gap:6px;overflow-x:auto;padding:4px 0;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.gt::-webkit-scrollbar{display:none}
+.gt button{flex:none;display:flex;align-items:center;gap:5px;min-height:34px;padding:0 10px;border:1.5px solid var(--line);border-radius:17px;background:var(--card);color:var(--ink);font-size:12px;font-weight:700}
+.gt button i{width:14px;height:14px;border-radius:50%;border:1px solid var(--line);box-sizing:border-box}
+.gt button.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
 .repbtn{display:block;width:100%;margin-top:8px;padding:11px;border-radius:12px;border:1.5px solid var(--acc);background:var(--card);color:var(--acc);font-size:14px;font-weight:800}
 .sh{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:800;margin:0 0 12px}
 .no{width:24px;height:24px;border-radius:12px;background:var(--acc);color:var(--acc-ink);font-size:13px;display:inline-flex;align-items:center;justify-content:center;flex:none}
@@ -207,7 +219,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     <div id="jobs"><div class="empty">読み込み中…</div></div>
   </section>
 </main>
-<div class="bar" id="bar"><div class="wrap"><div id="nextBox" hidden style="margin-bottom:8px;text-align:center;font-size:13px;color:var(--sub)">送りました。待たずに次の写真を送れます（順番に作ります）<a href="/?next=1" class="go" style="display:block;margin-top:6px;text-decoration:none;line-height:1.2;padding-top:14px;box-sizing:border-box">📷 次の下書きの写真を選ぶ</a></div><button class="go" id="go" disabled>写真を選んでください</button></div></div>
+<div class="bar" id="bar"><div class="wrap"><div id="nextBox" hidden style="margin-bottom:8px;text-align:center;font-size:13px;color:var(--sub)">送りました。待たずに次の写真を送れます（順番に作ります）<a href="/?next=1" class="go" style="display:block;margin-top:6px;text-decoration:none;line-height:1.2;padding-top:14px;box-sizing:border-box">📷 次の下書きの写真を選ぶ</a></div><div class="gp" id="gp" hidden><div class="gph">全部の写真に効きます<button type="button" id="gReset">元に戻す</button></div><div class="sl"><span>明るさ</span><input type="range" min="-50" max="50" value="0" id="g_b" aria-label="全部の写真の明るさ"><output id="go_b">0</output></div><div class="gt" id="gTint"></div><div class="sl" id="gPRow" hidden><span>色味の強さ</span><input type="range" min="0" max="100" value="50" id="g_p" aria-label="色味の強さ"><output id="go_p">50</output></div><div class="sl"><span>鮮やかさ</span><input type="range" min="-50" max="50" value="0" id="g_s" aria-label="全部の写真の鮮やかさ"><output id="go_s">0</output></div></div><button class="go" id="go" disabled>写真を選んでください</button></div></div>
 
 <!-- 分割（フリマ用写真分割と同じ作り） -->
 <div class="sheet" id="sSplit" hidden>
@@ -339,6 +351,30 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
   // ---- 明るさ・色味をかけて描く ----
   var ZERO={b:0,c:0,s:0,t:0};
   function isZero(a){ return !a||(!a.b&&!a.c&&!a.s&&!a.t); }
+  // 全部の写真にまとめて効く明るさ・色味（できた下書きを直す時だけ。2026-12-23 ユーザー「前みたいにバーを動かすだけで、明るさ、色味変更できるように」）。
+  // 色味の候補と計算は写真を作る画面（public/js/app.js の TINTS・apply）と同じ：白い背景は白いまま、商品にだけ色をのせる
+  var GT=[['none','そのまま','',[0,0,0]],['pinkbeige','ピンクベージュ','#e9c3c3',[0.07,-0.03,0.04]],['beige','ベージュ','#e6d2b5',[0.05,0.01,-0.06]],['brown','ブラウン','#c49a74',[0.06,-0.01,-0.09]],
+    ['green','グリーン','#a9c9a4',[-0.04,0.05,-0.02]],['blue','ブルー','#a8bfe0',[-0.05,-0.01,0.07]],['black','ブラック','#2b2b2b',[0,0,0]]];
+  var G={b:0,t:'none',p:50,s:0};
+  function gZero(){ return !G.b&&!G.s&&(G.t==='none'||!G.p); }
+  function gApply(p){
+    var gm=Math.pow(2,-G.b/50*0.8), lut=new Float32Array(256), i;
+    for(i=0;i<256;i++) lut[i]=Math.pow(i/255,gm);
+    var k=G.p/100, d=(GT.filter(function(x){ return x[0]===G.t; })[0]||GT[0])[3], dr=d[0]*k, dg=d[1]*k, db=d[2]*k;
+    var tint=!!(dr||dg||db), black=G.t==='black'&&k>0, sf=1+G.s/50;
+    for(i=0;i<p.length;i+=4){
+      var r=lut[p[i]], g=lut[p[i+1]], b=lut[p[i+2]], m;
+      if(black){ m=(r+g+b)/3; var kk=m<0.55?1.4*k*(1-m/0.55):0, dk=0.05*k*(1-m); if(kk>1) kk=1; r+=(m-r)*kk-dk; g+=(m-g)*kk-dk; b+=(m-b)*kk-dk; }
+      if(tint){
+        var mx=Math.max(r,g,b), mn=Math.min(r,g,b); m=(r+g+b)/3;
+        var ws=(mx-mn-0.04)/0.15, wd=1-(m-0.62)/0.16; ws=ws<0?0:ws>1?1:ws; wd=wd<0?0:wd>1?1:wd;
+        var wt=Math.max(ws,wd);
+        if(wt>0){ var lf=0.12*(1-m); r+=(Math.min(1,r*(1+dr)+dr*lf)-r)*wt; g+=(Math.min(1,g*(1+dg)+dg*lf)-g)*wt; b+=(Math.min(1,b*(1+db)+db*lf)-b)*wt; }
+      }
+      if(sf!==1){ m=(r+g+b)/3; r=m+(r-m)*sf; g=m+(g-m)*sf; b=m+(b-m)*sf; }
+      p[i]=r*255+0.5; p[i+1]=g*255+0.5; p[i+2]=b*255+0.5;   // 0〜255 の外は配列（Uint8Clamped）が丸める
+    }
+  }
   function render(item,maxSide){
     var src=item.base, rot=item.rot||0, sw=src.width, sh=src.height;
     var s=maxSide?Math.min(1,maxSide/Math.max(sw,sh)):1;
@@ -362,6 +398,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       }
       x.putImageData(im,0,0);
     }
+    if(!gZero()){ var gi=x.getImageData(0,0,c.width,c.height); gApply(gi.data); x.putImageData(gi,0,0); }
     // アップ・引き（2026-12-16 ユーザー「選んだ写真を回転して、縮小やズームできるように」）。大きさはそのまま、中身だけ拡大・縮小。引きのまわりは白
     var z=item.zm||1, px=item.px||0, py=item.py||0;
     if(Math.abs(z-1)>0.001||px||py){
@@ -396,14 +433,14 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     var full=tray.length>=MAX;
     $('cnt').textContent=tray.length+'/'+MAX+'枚';
     $('pickBtn').disabled=full||busy; $('splitBtn').disabled=full||busy;
-    ['memo','price','mNew','mRep'].forEach(function(id){ if($(id)) $(id).disabled=busy; });
+    ['memo','price','mNew','mRep','g_b','g_p','g_s','gReset'].forEach(function(id){ if($(id)) $(id).disabled=busy; });
     [].forEach.call(document.querySelectorAll('#msType button,#msBox input'),function(el){ el.disabled=busy; });
     drawGo();
   }
   // 下のボタンの文字。値段は readPrice の結果（欄の下の表示・送る中身と同じ物）
   function drawGo(){
     if(!busy){
-      if(edId){ var same=edSig()===edSig0; $('go').disabled=!tray.length||same; $('go').textContent=!tray.length?'写真を選んでください':same?'写真をタップして直してください':('直した写真で保存し直す（'+tray.length+'枚）'); }
+      if(edId){ var same=edSig()===edSig0; $('go').disabled=!tray.length||same; $('go').textContent=!tray.length?'写真を選んでください':same?'バーを動かして直してください':('直した写真で保存し直す（'+tray.length+'枚）'); }
       else if(repMode){ $('go').disabled=!tray.length||!repTarget; $('go').textContent=!tray.length?'写真を選んでください':!repTarget?'入れ替える下書きを選んでください':('この下書きの写真を入れ替える（'+tray.length+'枚）'); }
       else { var pr=readPrice($('price').value); $('go').disabled=!tray.length; $('go').textContent=tray.length?('下書きを作る（'+tray.length+'枚'+(pr.ok&&pr.value?'・'+yen(pr.value):'')+'）'):'写真を選んでください'; }
     }
@@ -414,7 +451,8 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
   // ---- 前の下書きの写真を入れ替える（2026-12-10）----
   var repMode=false, repTarget='', edId='', edSig0='';   // edId：できた下書きの写真を呼び戻して直している時の、その下書き（2026-12-23）
   function setMode(rep){
-    if(edId&&!rep){ edId=''; edSig0=''; tray=[]; }   // 直すのをやめたら、呼び戻した写真は外す（同じ品物の新しい下書きを作らないように）
+    if(edId&&!rep){ edId=''; edSig0=''; tray=[]; }
+    if(!rep) gClear();   // 直すのをやめたら、呼び戻した写真は外す（同じ品物の新しい下書きを作らないように）
     repMode=!!rep; if(!repMode) repTarget='';
     edHint();
     $('mNew').className=repMode?'':'on'; $('mRep').className=repMode?'on':'';
@@ -439,12 +477,37 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
   $('mRep').onclick=function(){ setMode(true); };
   // ---- できた下書きの写真を直す（2026-12-23 ユーザー「作成後にも、写真の明るさとか編集できるように。写真を編集して、再保存できる的な」）----
   // Mac に残っている写真を呼び戻す → 上の箱に入れる → 写真をタップして明るさなど → 写真の入れ替えと同じ道で、同じ下書きに上書き
-  function edSig(){ return tray.map(function(p){ var a=p.adj||ZERO; return [p.no||'new',a.b,a.c,a.s,a.t,p.rot||0,p.zm||1,p.px||0,p.py||0].join(','); }).join('|'); }
+  function edSig(){ return tray.map(function(p){ var a=p.adj||ZERO; return [p.no||'new',a.b,a.c,a.s,a.t,p.rot||0,p.zm||1,p.px||0,p.py||0].join(','); }).join('|')+(gZero()?'':'#'+[G.b,G.t,G.p,G.s].join(',')); }
   var HINT0=$('pickHint').textContent, REPHINT0=$('repBox').querySelector('.hint').textContent;
   function edHint(){
-    $('pickHint').textContent=edId?'直したい写真をタップすると、明るさ・色味・回転・アップを変えられます。「全部の写真に同じ調整」もあります。終わったら、いちばん下のボタンで保存し直します。':HINT0;
+    $('pickHint').textContent=edId?'下のバーを動かすと、全部の写真の明るさ・色味が変わります。1枚だけ直したい時や、回転・アップは、その写真をタップしてください。':HINT0;
+    $('gp').hidden=!edId;
+    document.querySelector('main').style.paddingBottom=edId?'calc(340px + env(safe-area-inset-bottom))':'';
     $('repBox').querySelector('.hint').textContent=edId?'この下書きの写真を直しています。題名・説明文・値段・結びつけは変わりません。やめる時は「新しい下書き」を押してください（元の下書きはそのまま残ります）。':REPHINT0;
   }
+  // バーを動かしている間、小さい写真を順に描き直す（古い順に1枚ずつ。動かし続けても全部が変わっていく）
+  var gVer=0, gRun=false;
+  function gLive(){
+    gVer++; drawGo(); if(gRun) return; gRun=true;
+    (function next(){
+      var it=null, k=-1; tray.forEach(function(p,i){ if((p.gv||0)!==gVer&&(!it||(p.gv||0)<(it.gv||0))){ it=p; k=i; } });
+      if(!it){ gRun=false; return; }
+      it.gv=gVer; refreshThumb(it);
+      var im=$('grid').children[k]&&$('grid').children[k].querySelector('img'); if(im) im.src=it.thumb;
+      setTimeout(next,0);
+    })();
+  }
+  function gDraw(){
+    ['b','p','s'].forEach(function(k){ $('g_'+k).value=G[k]; $('go_'+k).textContent=(k!=='p'&&G[k]>0?'+':'')+G[k]; });
+    $('gPRow').hidden=G.t==='none';
+    [].forEach.call($('gTint').children,function(b){ b.className=b.dataset.t===G.t?'on':''; });
+  }
+  function gClear(){ G={b:0,t:'none',p:50,s:0}; gDraw(); }
+  $('gTint').innerHTML=GT.map(function(t){ return '<button type="button" data-t="'+t[0]+'">'+(t[2]?'<i style="background:'+t[2]+'"></i>':'')+t[1]+'</button>'; }).join('');
+  [].forEach.call($('gTint').children,function(b){ b.onclick=function(){ if(busy) return; G.t=b.dataset.t; gDraw(); gLive(); }; });
+  ['b','p','s'].forEach(function(k){ $('g_'+k).addEventListener('input',function(){ if(busy) return; G[k]=+this.value; gDraw(); gLive(); }); });
+  $('gReset').onclick=function(){ if(busy) return; gClear(); gLive(); };
+  gDraw();
   function edOpen(id){
     if(busy) return;
     if(tray.length&&!window.confirm('上に入っている写真を外して、この下書きの写真を開きますか？')) return;
@@ -475,7 +538,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       // 1枚でも欠けたら使わない（そのまま保存し直すと、下書きの写真が減るため）
       if(!cnt||items.length!==cnt) throw new Error('写真が全部そろいませんでした。もう一度押してください');
       busy=false; ld(false); edId=''; tray=items; recvShort=0; goConfirm=-1; repForget(); if($('nextBox')) $('nextBox').hidden=true;
-      edId=id; repTarget=id; edSig0=edSig(); setMode(true);
+      var was=!gZero(); gClear(); edId=id; repTarget=id; edSig0=edSig(); setMode(true); if(was) gLive();
       window.scrollTo(0,0);
     }).catch(function(e){
       busy=false; ld(false); draw(); msgBox('写真を開けませんでした：'+(e&&e.message||e));
@@ -647,7 +710,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
   // ---- 送る ----
   function sendOne(rid,i,tries){
     return nextFrame().then(function(){ var p=tray[i];
-        if(p.raw&&isZero(p.adj)&&!p.rot&&(!p.zm||p.zm===1)&&!p.px&&!p.py) return p.raw;   // 呼び戻して直していない写真は、元のまま送る（画質を落とさない）
+        if(p.raw&&gZero()&&isZero(p.adj)&&!p.rot&&(!p.zm||p.zm===1)&&!p.px&&!p.py) return p.raw;   // 呼び戻して直していない写真は、元のまま送る（画質を落とさない）
         return render(p).toDataURL('image/jpeg',p.raw?0.92:0.86).split(',')[1]; })
       .then(function(b64){ return api('POST',{action:'photo',rid:rid,n:i+1,data:b64}); })
       .catch(function(e){ if((tries||0)<2) return new Promise(function(r){setTimeout(r,1500)}).then(function(){ return sendOne(rid,i,(tries||0)+1); }); throw e; });
