@@ -403,7 +403,8 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
   // 下のボタンの文字。値段は readPrice の結果（欄の下の表示・送る中身と同じ物）
   function drawGo(){
     if(!busy){
-      if(repMode){ $('go').disabled=!tray.length||!repTarget; $('go').textContent=!tray.length?'写真を選んでください':!repTarget?'入れ替える下書きを選んでください':('この下書きの写真を入れ替える（'+tray.length+'枚）'); }
+      if(edId){ var same=edSig()===edSig0; $('go').disabled=!tray.length||same; $('go').textContent=!tray.length?'写真を選んでください':same?'写真をタップして直してください':('直した写真で保存し直す（'+tray.length+'枚）'); }
+      else if(repMode){ $('go').disabled=!tray.length||!repTarget; $('go').textContent=!tray.length?'写真を選んでください':!repTarget?'入れ替える下書きを選んでください':('この下書きの写真を入れ替える（'+tray.length+'枚）'); }
       else { var pr=readPrice($('price').value); $('go').disabled=!tray.length; $('go').textContent=tray.length?('下書きを作る（'+tray.length+'枚'+(pr.ok&&pr.value?'・'+yen(pr.value):'')+'）'):'写真を選んでください'; }
     }
     // 送る写真が無い時は、下のバーを出さない（一覧を見るだけの時に場所を取っていた）。送った直後の「受け付けました」と「次の写真を選ぶ」は出す
@@ -411,9 +412,11 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     $('bar').hidden=!tray.length&&!busy&&!(nb&&!nb.hidden)&&Date.now()-sentAt>2400;
   }
   // ---- 前の下書きの写真を入れ替える（2026-12-10）----
-  var repMode=false, repTarget='';
+  var repMode=false, repTarget='', edId='', edSig0='';   // edId：できた下書きの写真を呼び戻して直している時の、その下書き（2026-12-23）
   function setMode(rep){
+    if(edId&&!rep){ edId=''; edSig0=''; tray=[]; }   // 直すのをやめたら、呼び戻した写真は外す（同じ品物の新しい下書きを作らないように）
     repMode=!!rep; if(!repMode) repTarget='';
+    edHint();
     $('mNew').className=repMode?'':'on'; $('mRep').className=repMode?'on':'';
     $('repBox').hidden=!repMode; $('newBox').hidden=repMode;
     drawRep(); draw();
@@ -421,18 +424,63 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
   function drawRep(){
     if(!$('repList')) return;
     var list=Object.keys(JOBS||{}).map(function(k){ return JOBS[k]; }).filter(function(x){ return x.status==='done'&&!x.replaceOf; })
-      .sort(function(a,b){ return a.createdAt<b.createdAt?1:-1; }).slice(0,12);
+      .sort(function(a,b){ return a.createdAt<b.createdAt?1:-1; });
+    list=edId?list.filter(function(x){ return x.id===edId; }):list.slice(0,12);   // 直している時は、その下書きだけ（ほかの下書きに入れてしまわないように）
     $('repList').innerHTML=list.length?list.map(function(x){
       var r=x.result||{}, t=r.title||r.item||x.memo||'';
       var im=/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(String(x.thumb||''))?'<img src="'+x.thumb+'" alt="">':'<div class="noi">📝</div>';
       return '<button type="button" class="rp'+(x.id===repTarget?' on':'')+'" data-rp="'+esc(x.id)+'">'+im+'<span>'+esc(t)+'</span></button>';
     }).join(''):'<p class="hint">入れ替えられる下書きがまだありません。</p>';
-    [].forEach.call($('repList').querySelectorAll('[data-rp]'),function(b){ b.onclick=function(){ if(busy) return; repTarget=b.dataset.rp; drawRep(); draw(); }; });
+    [].forEach.call($('repList').querySelectorAll('[data-rp]'),function(b){ b.onclick=function(){ if(busy||edId) return; repTarget=b.dataset.rp; drawRep(); draw(); }; });
   }
   function repSaved(){ try{ var v=JSON.parse(localStorage.getItem('shitagakiRep')||'null'); if(v&&v.id&&Date.now()-v.at<2*3600*1000) return v.id; }catch(e){} return ''; }
   function repForget(){ try{ localStorage.removeItem('shitagakiRep'); }catch(e){} }
   $('mNew').onclick=function(){ repForget(); setMode(false); };
   $('mRep').onclick=function(){ setMode(true); };
+  // ---- できた下書きの写真を直す（2026-12-23 ユーザー「作成後にも、写真の明るさとか編集できるように。写真を編集して、再保存できる的な」）----
+  // Mac に残っている写真を呼び戻す → 上の箱に入れる → 写真をタップして明るさなど → 写真の入れ替えと同じ道で、同じ下書きに上書き
+  function edSig(){ return tray.map(function(p){ var a=p.adj||ZERO; return [p.no||'new',a.b,a.c,a.s,a.t,p.rot||0,p.zm||1,p.px||0,p.py||0].join(','); }).join('|'); }
+  var HINT0=$('pickHint').textContent, REPHINT0=$('repBox').querySelector('.hint').textContent;
+  function edHint(){
+    $('pickHint').textContent=edId?'直したい写真をタップすると、明るさ・色味・回転・アップを変えられます。「全部の写真に同じ調整」もあります。終わったら、いちばん下のボタンで保存し直します。':HINT0;
+    $('repBox').querySelector('.hint').textContent=edId?'この下書きの写真を直しています。題名・説明文・値段・結びつけは変わりません。やめる時は「新しい下書き」を押してください（元の下書きはそのまま残ります）。':REPHINT0;
+  }
+  function edOpen(id){
+    if(busy) return;
+    if(tray.length&&!window.confirm('上に入っている写真を外して、この下書きの写真を開きますか？')) return;
+    var wid='w'+Date.now().toString(36)+Math.random().toString(36).slice(2,5), t0=Date.now(), items=[], cnt=0;
+    var wait=function(ms){ return new Promise(function(r){ setTimeout(r,ms); }); };
+    var again=function(f,k){ return f().catch(function(e){ if((k||0)>=2) throw e; return wait(1200).then(function(){ return again(f,(k||0)+1); }); }); };
+    busy=true; draw(); msgBox(''); ld(true,'Mac から写真をもらっています…');
+    var poll=function(){
+      return again(function(){ return api('GET',null,'?wb='+wid); }).then(function(j){
+        var x=j.job||{};
+        if(x.status==='done'){ cnt=x.count; return; }
+        if(x.status==='failed'||x.status==='cancelled') throw new Error(x.note||'写真をもらえませんでした');
+        if(Date.now()-t0>(x.status==='waiting'?90000:180000)) throw new Error('Mac から返事がありません。Mac が起きているか見て、もう一度押してください');
+        return wait(1500).then(poll);
+      });
+    };
+    var one=function(n){
+      if(n>cnt) return Promise.resolve();
+      $('ovMsg').textContent='写真を開いています '+n+'/'+cnt+'…';
+      return again(function(){ return api('GET',null,'?wbres=1&wid='+wid+'&n='+n); }).then(function(j){
+        var bin=atob(j.data), u8=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i);
+        return loadBitmap(new Blob([u8],{type:'image/jpeg'})).then(function(b){
+          var it={base:toBase(b),adj:Object.assign({},ZERO),rot:0,no:n,raw:j.data}; if(b.close) b.close(); refreshThumb(it); items.push(it);
+        });
+      }).then(function(){ return one(n+1); });
+    };
+    api('POST',{action:'wbsubmit',wid:wid,ed:id}).then(poll).then(function(){ return one(1); }).then(function(){
+      // 1枚でも欠けたら使わない（そのまま保存し直すと、下書きの写真が減るため）
+      if(!cnt||items.length!==cnt) throw new Error('写真が全部そろいませんでした。もう一度押してください');
+      busy=false; ld(false); edId=''; tray=items; recvShort=0; goConfirm=-1; repForget(); if($('nextBox')) $('nextBox').hidden=true;
+      edId=id; repTarget=id; edSig0=edSig(); setMode(true);
+      window.scrollTo(0,0);
+    }).catch(function(e){
+      busy=false; ld(false); draw(); msgBox('写真を開けませんでした：'+(e&&e.message||e));
+    }).then(function(){ api('POST',{action:'wbpurge',wid:wid}).catch(function(){}); });
+  }
   $('pickBtn').onclick=function(){ if(busy) return; $('file').value=''; $('file').click(); };
   $('price').addEventListener('input',function(){ drawPrice(); drawGo(); });
   $('file').onchange=function(){
@@ -598,7 +646,9 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
 
   // ---- 送る ----
   function sendOne(rid,i,tries){
-    return nextFrame().then(function(){ return render(tray[i]).toDataURL('image/jpeg',0.86).split(',')[1]; })
+    return nextFrame().then(function(){ var p=tray[i];
+        if(p.raw&&isZero(p.adj)&&!p.rot&&(!p.zm||p.zm===1)&&!p.px&&!p.py) return p.raw;   // 呼び戻して直していない写真は、元のまま送る（画質を落とさない）
+        return render(p).toDataURL('image/jpeg',p.raw?0.92:0.86).split(',')[1]; })
       .then(function(b64){ return api('POST',{action:'photo',rid:rid,n:i+1,data:b64}); })
       .catch(function(e){ if((tries||0)<2) return new Promise(function(r){setTimeout(r,1500)}).then(function(){ return sendOne(rid,i,(tries||0)+1); }); throw e; });
   }
@@ -677,7 +727,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       if(!rep){ var ms=msRead(); if(ms) body.measure=ms; }
       return api('POST',body);
     }).then(function(){
-      tray=[]; refBlob=null; recvShort=0; goConfirm=-1; $('memo').value=''; $('price').value=''; msType=''; msVal={}; msDraw(); repForget(); setMode(false);
+      edId=''; edSig0=''; tray=[]; refBlob=null; recvShort=0; goConfirm=-1; $('memo').value=''; $('price').value=''; msType=''; msVal={}; msDraw(); repForget(); setMode(false);
       busy=false; sentAt=Date.now(); drawPrice(); draw(); $('go').textContent='✅ 受け付けました'; setTimeout(draw,2500);
       // 続けて次の下書きの写真を選べるように（前のが終わるのを待たなくてよい。Mac が順番に作る）
       if($('nextBox')) $('nextBox').hidden=false;
@@ -846,6 +896,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
           if(x.pickNote) h+='<div class="note">'+esc(x.pickNote)+'</div>';
           if(x.pickState!=='waiting') h+='<button class="link" data-r="'+x.id+'">仕入れを選び直す</button>';
           // 写真だけ入れ替える（白抜きし直しなど。2026-12-10 ユーザー「白抜きし直しできない」）
+          if(!x.replaceOf&&!editing) h+='<button class="repbtn" data-ed="'+x.id+'">🎨 写真の明るさ・色味を直す</button>';
           if(!x.replaceOf) h+='<button class="repbtn" data-rep="'+x.id+'">📷 写真を入れ替える（白抜きし直す）</button>';
         }
         if(x.note) h+='<div class="note">'+esc(x.note)+'</div>';
@@ -856,6 +907,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       // 候補を押した時も、選び直しと同じ確かめ（はい／やめる）を通してから送る（前は1回押すとすぐ結びつけが始まった。2026-12-13）
       [].forEach.call($('jobs').querySelectorAll('[data-p]'),function(b){ b.onclick=function(){ openPick(b.dataset.p); pkAsk(b.dataset.i); }; });
       [].forEach.call($('jobs').querySelectorAll('[data-r]'),function(b){ b.onclick=function(){ openPick(b.dataset.r); }; });
+      [].forEach.call($('jobs').querySelectorAll('[data-ed]'),function(b){ b.onclick=function(){ edOpen(b.dataset.ed); }; });
       [].forEach.call($('jobs').querySelectorAll('[data-rep]'),function(b){ b.onclick=function(){
         try{ localStorage.setItem('shitagakiRep',JSON.stringify({id:b.dataset.rep,at:Date.now()})); }catch(e){}
         location.href='/?next=1&rep=1';
