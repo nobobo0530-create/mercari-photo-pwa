@@ -146,7 +146,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
 .empty{color:var(--sub);font-size:14px}
 
 /* 全画面の作業（分割・色味） */
-.sheet{position:fixed;inset:0;z-index:40;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch}
+.sheet{position:fixed;inset:0;z-index:40;background:var(--bg);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .sheet .top{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left))}
 .sheet .top b{flex:1;font-size:17px}
 .back{width:40px;height:40px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);font-size:20px}
@@ -571,12 +571,37 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     b.onclick=function(){ [].forEach.call(sg.children,function(x){x.classList.remove('sel')}); b.classList.add('sel'); n=i; $('spPick').disabled=false; };
     sg.appendChild(b);
   })(i);}
+// 全画面の窓を出している間、後ろの画面を動かさない（2026-12-24）。
+// body に overflow:hidden を付けると、iPhone では窓を閉じた後に下の帯が画面の途中に浮いたままになるため、指の動きのほうを止める
+var lockEl = null;
+function lockScroll(el) { lockEl = el; }
+function unlockScroll() { lockEl = null; barFix(true); }
+document.addEventListener('touchmove', function (e) {
+  if (!lockEl || lockEl.hidden || e.touches.length > 1) return;
+  for (var t = e.target; t && t.nodeType === 1; t = t.parentElement) {
+    if (t.tagName === 'INPUT' || t.tagName === 'CANVAS' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return;
+    var o = getComputedStyle(t);
+    if (/auto|scroll/.test(o.overflowY) && t.scrollHeight > t.clientHeight + 1) return;
+    if (/auto|scroll/.test(o.overflowX) && t.scrollWidth > t.clientWidth + 1) return;
+    if (t === lockEl) break;
+  }
+  if (e.cancelable) e.preventDefault();
+}, { passive: false });
+// 下の帯を、いちばん下に置き直す（位置の描き直しをさせる）
+function barFix(nudge) {
+  requestAnimationFrame(function () {
+    var b = document.querySelector('.bar'); if (!b) return;
+    b.style.transform = b.style.transform ? '' : 'translateZ(0)';
+    if (nudge) { var y = window.scrollY; window.scrollTo(0, y > 0 ? y - 1 : 1); requestAnimationFrame(function () { window.scrollTo(0, y); }); }
+  });
+}
+document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') barFix(false); });
   function openSplit(){
     n=0; [].forEach.call(sg.children,function(x){x.classList.remove('sel')}); $('spPick').disabled=true;
     $('spChoose').hidden=false; $('spEdit').hidden=true; $('spDone').hidden=true; $('spTitle').textContent='何分割にしますか？';
-    $('sSplit').hidden=false; document.body.style.overflow='hidden';
+    $('sSplit').hidden=false; lockScroll($('sSplit'));
   }
-  function closeSplit(){ cells=[]; $('sSplit').hidden=true; document.body.style.overflow=''; }
+  function closeSplit(){ cells=[]; $('sSplit').hidden=true; unlockScroll(); }
   $('splitBtn').onclick=function(){ if(busy) return; openSplit(); };
   $('spBack').onclick=function(){ if(!$('spEdit').hidden){ $('spEdit').hidden=true; $('spChoose').hidden=false; $('spDone').hidden=true; $('spTitle').textContent='何分割にしますか？'; } else closeSplit(); };
   $('spPick').onclick=$('spRepick').onclick=function(){ $('fileSplit').value=''; $('fileSplit').click(); };
@@ -671,7 +696,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     $('a_z').value=adjWork.zm; $('o_z').textContent=adjWork.zm.toFixed(1)+'倍';
     KEYS.forEach(function(k){ $('a_'+k).value=adjWork.adj[k]; $('o_'+k).textContent=adjWork.adj[k]; });
     $('adTitle').textContent=(i===0?'表紙':(i+1)+'枚目')+'の色味・回転・アップ';
-    $('sAdj').hidden=false; document.body.style.overflow='hidden';
+    $('sAdj').hidden=false; lockScroll($('sAdj'));
     preview();
   }
   function preview(){
@@ -693,7 +718,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       adjWork.px=(adjWork.px||0)+(e.clientX-last.x)/r.width; adjWork.py=(adjWork.py||0)+(e.clientY-last.y)/r.height; last={x:e.clientX,y:e.clientY}; clampPan(adjWork); preview(); });
     var up=function(){ last=null; }; cv.addEventListener('pointerup',up); cv.addEventListener('pointercancel',up);
   })();
-  function closeAdj(){ $('sAdj').hidden=true; document.body.style.overflow=''; adjIdx=-1; adjWork=null; }
+  function closeAdj(){ $('sAdj').hidden=true; unlockScroll(); adjIdx=-1; adjWork=null; }
   $('adBack').onclick=closeAdj;
   $('adRot').onclick=function(){ adjWork.rot=((adjWork.rot||0)+90)%360; adjWork.px=0; adjWork.py=0; preview(); };
   $('adReset').onclick=function(){ adjWork.adj=Object.assign({},ZERO); adjWork.rot=0; adjWork.zm=1; adjWork.px=0; adjWork.py=0; $('a_z').value=1; $('o_z').textContent='1.0倍'; KEYS.forEach(function(k){ $('a_'+k).value=0; $('o_'+k).textContent=0; }); preview(); };
@@ -836,7 +861,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
   function pkBind(box){
     [].forEach.call(box.querySelectorAll('[data-pi]'),function(b){ b.onclick=function(){ pkAsk(b.dataset.pi); }; });
   }
-  function pkClose(){ $('sPick').hidden=true; $('pkAsk').hidden=true; document.body.style.overflow=''; pkJob=null; pkTarget=null; }
+  function pkClose(){ $('sPick').hidden=true; $('pkAsk').hidden=true; unlockScroll(); pkJob=null; pkTarget=null; }
   function openPick(jid){
     var x=JOBS[jid]; if(!x) return;
     pkJob=x; pkItems={}; pkTarget=null; pkBusy=false; pkSeq++;
@@ -847,7 +872,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
     $('pkCands').innerHTML=cs.length?'<div class="pkh">Mac が見つけた候補</div>'+cs.map(function(c){ return pkRow(c,c.id===cur); }).join(''):'';
     pkBind($('pkCands'));
     $('pkQ').value=''; $('pkRes').innerHTML=''; $('pkAsk').hidden=true;
-    $('sPick').hidden=false; document.body.style.overflow='hidden'; $('sPick').scrollTop=0;
+    $('sPick').hidden=false; lockScroll($('sPick')); $('sPick').scrollTop=0;
   }
   function pkSearch(){
     var q=$('pkQ').value.trim(); if(!q||!pkJob) return;

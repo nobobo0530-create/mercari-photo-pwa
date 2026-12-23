@@ -874,6 +874,31 @@ async function wbShrink(blob) {
   c.getContext('2d').drawImage(bmp, 0, 0); try { bmp.close(); } catch (_) {}
   return new Promise((res) => c.toBlob(res, 'image/jpeg', 0.85));
 }
+// 全画面の窓を出している間、後ろの画面を動かさない（2026-12-24）。
+// body に overflow:hidden を付けると、iPhone では窓を閉じた後に下の帯が画面の途中に浮いたままになるため、指の動きのほうを止める
+var lockEl = null;
+function lockScroll(el) { lockEl = el; }
+function unlockScroll() { lockEl = null; barFix(true); }
+document.addEventListener('touchmove', function (e) {
+  if (!lockEl || lockEl.hidden || e.touches.length > 1) return;
+  for (var t = e.target; t && t.nodeType === 1; t = t.parentElement) {
+    if (t.tagName === 'INPUT' || t.tagName === 'CANVAS' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return;
+    var o = getComputedStyle(t);
+    if (/auto|scroll/.test(o.overflowY) && t.scrollHeight > t.clientHeight + 1) return;
+    if (/auto|scroll/.test(o.overflowX) && t.scrollWidth > t.clientWidth + 1) return;
+    if (t === lockEl) break;
+  }
+  if (e.cancelable) e.preventDefault();
+}, { passive: false });
+// 下の帯を、いちばん下に置き直す（位置の描き直しをさせる）
+function barFix(nudge) {
+  requestAnimationFrame(function () {
+    var b = document.querySelector('.bar'); if (!b) return;
+    b.style.transform = b.style.transform ? '' : 'translateZ(0)';
+    if (nudge) { var y = window.scrollY; window.scrollTo(0, y > 0 ? y - 1 : 1); requestAnimationFrame(function () { window.scrollTo(0, y); }); }
+  });
+}
+document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') barFix(false); });
 function wbTargets() {
   const groups = currentGroups(), ids = [];
   [...state.picked].sort((a, b) => a - b).forEach((i) => (groups[i] || []).forEach((pos) => { const id = state.order[pos]; if (!ids.includes(id)) ids.push(id); }));
@@ -882,10 +907,10 @@ function wbTargets() {
 function wbShow(title, msg) {
   $('#wb-title').textContent = title; $('#wb-msg').textContent = msg || '';
   $('#wb-list').innerHTML = ''; $('#wb-ok').hidden = true;
-  els.wb.hidden = false; document.body.style.overflow = 'hidden';
+  els.wb.hidden = false; lockScroll(els.wb);
 }
 function wbClose() {
-  els.wb.hidden = true; document.body.style.overflow = '';
+  els.wb.hidden = true; unlockScroll();
   wb.urls.forEach((u) => URL.revokeObjectURL(u)); wb.urls = [];
 }
 function wbFail(msg) { $('#wb-title').textContent = '白くできませんでした'; $('#wb-msg').textContent = msg + '　自分で白くする時は、写真をタップして「✏️ 指で白く」で、背景をなぞってください'; $('#wb-ok').hidden = true; $('#wb-cancel').textContent = '閉じる'; }
@@ -1229,7 +1254,7 @@ async function fixOpenWith(whiteBlob, origBlob, done, mode) {
   fix.out.width = W; fix.out.height = H;
   fixRedraw();
   el.hidden = false;
-  document.body.classList.add('noscroll');
+  lockScroll(el);
   // 写真の縦横比に合わせて枠を決める（画面の幅いっぱい・高さは画面の6割まで）
   const wrap = el.querySelector('#fx-wrap');
   const maxW = Math.min(window.innerWidth - 32, 640), maxH = window.innerHeight * 0.58;
@@ -1247,7 +1272,7 @@ async function fixClose(ok) {
     try { if (fix.done) await fix.done(fix.out); } catch (e) { console.error(e); } finally { fix.saving = false; okb.disabled = false; okb.textContent = 'OK'; }
   }
   el.hidden = true;
-  document.body.classList.remove('noscroll');
+  unlockScroll();
   fix.base = fix.orig = null; fix.strokes = [];
 }
 
